@@ -45,10 +45,15 @@ jobs:
               with:
                   node-version: "24"
                   cache: npm
-                  cache-dependency-path: services/profileService/package-lock.json
+                  cache-dependency-path: |
+                      services/profileService/package-lock.json
+                      services/authService/package-lock.json
 
             - name: Install locked dependencies
-              run: npm ci --ignore-scripts --no-audit --no-fund
+              run: |
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  # Required for typechecking/linting test/registration-messaging.integration-spec.ts
+                  npm --prefix ../authService ci --ignore-scripts --no-audit --no-fund
 
             - name: Build application
               run: npm run build
