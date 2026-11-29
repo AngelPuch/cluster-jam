@@ -5,14 +5,16 @@ on:
         branches: [main]
         paths:
             - "services/paymentsService/**"
-            - "infra/payments/**"
+            - "infra/postgres/001-bootstrap-payments.sql"
+            - "infra/ci/provision-payments-broker.py"
             - "contracts/events/payments.v1.md"
             - ".github/workflows/payments-ci.yml"
     push:
         branches: [main]
         paths:
             - "services/paymentsService/**"
-            - "infra/payments/**"
+            - "infra/postgres/001-bootstrap-payments.sql"
+            - "infra/ci/provision-payments-broker.py"
             - "contracts/events/payments.v1.md"
             - ".github/workflows/payments-ci.yml"
     workflow_dispatch:
@@ -101,13 +103,13 @@ jobs:
               run: npm run lint
 
             - name: Initialize disposable broker topology
-              run: python3 ../../infra/payments/provision-local.py
+              run: python3 ../../infra/ci/provision-payments-broker.py
 
             - name: Initialize disposable database roles
               run: >-
                   docker exec -i -e DB_PASSWORD -e PAYMENTS_MIGRATION_PASSWORD
                   ${{ job.services.postgres.id }} psql -U postgres -d payments_test_ci
-                  < ../../infra/payments/postgres/001-bootstrap.sql
+                  < ../../infra/postgres/001-bootstrap-payments.sql
 
             - name: Run automated tests
               run: npm test

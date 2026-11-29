@@ -1,7 +1,8 @@
 **/.env
-**/release.env*
-**/.secrets/
-**/.pki/
-**/.certificates/
 **/__pycache__/
-**/*.age
+certs/*.key
+certs/*.crt
+certs/*.csr
+certs/*.srl
+certs/*.ext
+certs/*.pem

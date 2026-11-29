@@ -233,8 +233,8 @@ monorepo root. The standard verification detects drift against the snapshot.
 
 ## Reserve stock, complete its lifecycle and publish results (branches 9-11)
 
-Apply V8, V9 and V10 and provision the existing local broker with
-infra/rabbitmq/provision-catalog-local.py. The process uses the catalog-consumer
+Apply V8, V9 and V10 and provision the disposable broker with
+infra/ci/provision-catalog-broker.py. The process uses the catalog-consumer
 account; the local smoke test uses orders-test-publisher.
 Set CATALOG_MESSAGING_ENABLED=true only after provisioning and migration.
 The loopback development broker uses port 5672 and TLS=false.

@@ -5,8 +5,8 @@ on:
         branches: [main]
         paths:
             - "services/catalogService/**"
-            - "infra/catalog/**"
-            - "infra/rabbitmq/provision-catalog-local.py"
+            - "infra/postgres/001-bootstrap-catalog.sql"
+            - "infra/ci/provision-catalog-broker.py"
             - "contracts/openapi/catalog/**"
             - "contracts/events/catalog-reservations.v1.md"
             - ".github/workflows/catalog-ci.yml"
@@ -14,8 +14,8 @@ on:
         branches: [main]
         paths:
             - "services/catalogService/**"
-            - "infra/catalog/**"
-            - "infra/rabbitmq/provision-catalog-local.py"
+            - "infra/postgres/001-bootstrap-catalog.sql"
+            - "infra/ci/provision-catalog-broker.py"
             - "contracts/openapi/catalog/**"
             - "contracts/events/catalog-reservations.v1.md"
             - ".github/workflows/catalog-ci.yml"
@@ -108,7 +108,7 @@ jobs:
               run: >-
                   docker exec -i -e CATALOG_DB_PASSWORD -e CATALOG_MIGRATION_PASSWORD
                   ${{ job.services.postgres.id }} psql -U postgres -d catalogo_db
-                  < ../../infra/catalog/postgres/001-bootstrap.sql
+                  < ../../infra/postgres/001-bootstrap-catalog.sql
 
             - name: Apply and validate Flyway migrations
               env:
@@ -118,7 +118,7 @@ jobs:
               run: ./mvnw -B flyway:migrate flyway:validate
 
             - name: Initialize disposable broker topology
-              run: python3 ../../infra/rabbitmq/provision-catalog-local.py
+              run: python3 ../../infra/ci/provision-catalog-broker.py
 
             - name: Run automated tests and OpenAPI contract
               run: ./mvnw -B verify

@@ -38,11 +38,19 @@ Thumbs.db
 # Logs
 *.log
 
-# Vagrant
+# Vagrant (crear localmente desde infra/vagrant/Vagrantfile.example en VM A y VM B)
+Vagrantfile
 .vagrant/
 
-# Personalization local artifacts
-# services/personalizationService
+# TLS / mTLS certificates and private keys (nunca subir llaves privadas a Git)
+infra/certs/*.key
+infra/certs/*.crt
+infra/certs/*.csr
+infra/certs/*.srl
+infra/certs/*.ext
+infra/certs/*.pem
+
+# Personalization local test/cache artifacts
 /services/personalizationService/**/.pytest_cache/
 /services/personalizationService/**/.ruff_cache/
 /services/personalizationService/**/.mypy_cache/
@@ -50,10 +58,3 @@ Thumbs.db
 /services/personalizationService/**/.coverage.*
 /services/personalizationService/**/htmlcov/
 /services/personalizationService/**/*.egg-info/
-
-# infra/personalization
-/infra/personalization/**/.secrets/
-/infra/personalization/**/.env
-/infra/personalization/**/deployment.env
-/infra/personalization/**/.pytest_cache/
-/infra/personalization/**/.ruff_cache/

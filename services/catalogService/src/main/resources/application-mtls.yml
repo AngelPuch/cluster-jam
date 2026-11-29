@@ -1,0 +1,25 @@
+# Perfil activado en Docker Compose (SPRING_PROFILES_ACTIVE=mtls).
+# Habilita HTTPS con mTLS (client-auth: need) y valida AMQPS usando certificados PEM de OpenSSL.
+spring:
+    ssl:
+        bundle:
+            pem:
+                server-mtls:
+                    keystore:
+                        certificate: "file:${TLS_CERT_FILE:/certs/catalog.crt}"
+                        private-key: "file:${TLS_KEY_FILE:/certs/catalog.key}"
+                    truststore:
+                        certificate: "file:${TLS_CA_FILE:/certs/ca.crt}"
+                rabbitmq-tls:
+                    truststore:
+                        certificate: "file:${RABBITMQ_CA_FILE:/certs/ca.crt}"
+    rabbitmq:
+        ssl:
+            bundle: rabbitmq-tls
+
+server:
+    ssl:
+        enabled: true
+        bundle: server-mtls
+        client-auth: need
+        enabled-protocols: TLSv1.2,TLSv1.3

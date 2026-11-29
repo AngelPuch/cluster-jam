@@ -21,20 +21,36 @@ class TlsConfigurationError(Exception):
 class TlsMaterial:
     certificate: bytes = field(repr=False)
     private_key: bytes = field(repr=False)
+    ca_certificate: bytes | None = field(default=None, repr=False)
 
     def credentials(self) -> grpc.ServerCredentials:
+        if self.ca_certificate is not None:
+            return grpc.ssl_server_credentials(
+                [(self.private_key, self.certificate)],
+                root_certificates=self.ca_certificate,
+                require_client_auth=True,
+            )
         return grpc.ssl_server_credentials(
             [(self.private_key, self.certificate)]
         )
 
 
-def validate_tls(certificate: bytes, private_key: bytes) -> TlsMaterial:
+def validate_tls(
+    certificate: bytes,
+    private_key: bytes,
+    ca_certificate: bytes | None = None,
+) -> TlsMaterial:
     try:
         if (
             not 1 <= len(certificate) <= 65_536
             or not 1 <= len(private_key) <= 16_384
         ):
             raise ValueError
+        if ca_certificate is not None:
+            if not 1 <= len(ca_certificate) <= 65_536:
+                raise ValueError
+            if not x509.load_pem_x509_certificates(ca_certificate):
+                raise ValueError
         chain = x509.load_pem_x509_certificates(certificate)
         if not chain:
             raise ValueError
@@ -74,13 +90,15 @@ def validate_tls(certificate: bytes, private_key: bytes) -> TlsMaterial:
             encoding, kind
         ) != leaf.public_key().public_bytes(encoding, kind):
             raise ValueError
-        return TlsMaterial(certificate, private_key)
+        return TlsMaterial(certificate, private_key, ca_certificate)
     except ValueError, TypeError, UnsupportedAlgorithm, x509.ExtensionNotFound:
         raise TlsConfigurationError from None
 
 
 def load_tls(
-    certificate_file: Path | None, key_file: Path | None
+    certificate_file: Path | None,
+    key_file: Path | None,
+    ca_file: Path | None = None,
 ) -> TlsMaterial:
     if certificate_file is None or key_file is None:
         raise TlsConfigurationError
@@ -89,6 +107,10 @@ def load_tls(
             certificate = stream.read(65_537)
         with key_file.open("rb") as stream:
             key = stream.read(16_385)
-        return validate_tls(certificate, key)
+        ca_certificate: bytes | None = None
+        if ca_file is not None:
+            with ca_file.open("rb") as stream:
+                ca_certificate = stream.read(65_537)
+        return validate_tls(certificate, key, ca_certificate)
     except OSError:
         raise TlsConfigurationError from None

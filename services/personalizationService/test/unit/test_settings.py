@@ -18,11 +18,16 @@ def isolate_environment(
         "STORAGE_ENABLED",
         "SUPABASE_STORAGE_BUCKET",
         "SUPABASE_STORAGE_KEY_FILE",
+        "SUPABASE_STORAGE_KEY",
         "DOWNLOAD_URL_TTL_SECONDS",
         "HTTP_HOST",
         "HTTP_PORT",
         "HTTP_WORKERS",
         "GRPC_PORT",
+        "GRPC_TLS_CA_FILE",
+        "TLS_CERT_FILE",
+        "TLS_KEY_FILE",
+        "TLS_CA_FILE",
         "LOG_LEVEL",
         "DB_HOST",
         "DB_PORT",
@@ -31,6 +36,7 @@ def isolate_environment(
         "DB_SCHEMA",
         "DB_CONNECT_TIMEOUT_SECONDS",
         "DB_PASSWORD_FILE",
+        "DB_PASSWORD",
         "IMAGE_MAX_WIDTH_PX",
         "IMAGE_MAX_HEIGHT_PX",
         "IMAGE_MAX_PIXELS",
@@ -313,4 +319,45 @@ def test_worker_count_is_bounded_before_startup(
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("HTTP_WORKERS", value)
     with pytest.raises(ValidationError, match="HTTP_WORKERS"):
+        Settings(_env_file=None)
+
+
+def test_direct_env_secrets_and_mtls_paths_are_supported(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    storage_key = "sb_secret_" + "test-only-material" * 2
+    cert = tmp_path / "personalization.crt"
+    key = tmp_path / "personalization.key"
+    ca = tmp_path / "ca.crt"
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("DB_PASSWORD_FILE")
+    monkeypatch.setenv("DB_PASSWORD", "direct-env-secret")
+    monkeypatch.setenv("STORAGE_ENABLED", "true")
+    monkeypatch.setenv("SUPABASE_STORAGE_KEY", storage_key)
+    monkeypatch.setenv("TLS_CERT_FILE", str(cert))
+    monkeypatch.setenv("TLS_KEY_FILE", str(key))
+    monkeypatch.setenv("TLS_CA_FILE", str(ca))
+    monkeypatch.setenv("GRPC_TLS_CA_FILE", str(ca))
+
+    settings = Settings(_env_file=None)
+
+    assert settings.database_url.password == "direct-env-secret"
+    assert settings.storage_key.get_secret_value() == storage_key
+    assert "direct-env-secret" not in repr(settings)
+    assert storage_key not in repr(settings)
+    assert settings.tls_cert_file == cert
+    assert settings.tls_key_file == key
+    assert settings.tls_ca_file == ca
+    assert settings.grpc_tls_ca_file == ca
+
+
+def test_partial_http_mtls_configuration_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("TLS_CERT_FILE", str(tmp_path / "personalization.crt"))
+    monkeypatch.setenv("TLS_KEY_FILE", str(tmp_path / "personalization.key"))
+    with pytest.raises(ValidationError, match="TLS_CA_FILE"):
         Settings(_env_file=None)

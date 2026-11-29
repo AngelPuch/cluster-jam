@@ -71,7 +71,7 @@ An uncertain creation older than 23 hours requires manual recovery instead of
 reusing a potentially expired Stripe key. Client secrets are not persisted.
 
 To enable local AMQP, start `infra/rabbitmq/compose.yaml`, then run
-`python infra/payments/provision-local.py` from the root with
+`python infra/ci/provision-payments-broker.py` from the root with
 `PAYMENTS_BROKER_ADMIN_PASSWORD` and `PAYMENTS_RABBITMQ_PASSWORD` in the shell.
 Set `RABBITMQ_ENABLED=true` and the provisioned account's `RABBITMQ_URI` in `.env`.
 Staging/production require AMQPS with verified TLS; a private CA is optional.
