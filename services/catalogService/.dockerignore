@@ -1,0 +1,15 @@
+**
+!.mvn/
+!.mvn/**
+!mvnw
+!pom.xml
+!config/
+!config/**
+!src/
+!src/**
+**/target/
+**/.idea/
+**/.git/
+**/.env
+**/.env.*
+**/*.log

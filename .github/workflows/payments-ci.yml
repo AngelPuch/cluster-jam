@@ -2,6 +2,7 @@ name: Payments CI
 
 on:
     pull_request:
+        branches: [main]
         paths:
             - "services/paymentsService/**"
             - "infra/payments/**"
@@ -14,16 +15,18 @@ on:
             - "infra/payments/**"
             - "contracts/events/payments.v1.md"
             - ".github/workflows/payments-ci.yml"
+    workflow_dispatch:
 
 permissions:
     contents: read
 
 concurrency:
-    group: payments-${{ github.workflow }}-${{ github.ref }}
-    cancel-in-progress: true
+    group: payments-${{ github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-    payments:
+    ci:
+        name: Build, static analysis and tests
         runs-on: ubuntu-24.04
         timeout-minutes: 10
         services:
@@ -70,27 +73,94 @@ jobs:
             run:
                 working-directory: services/paymentsService
         steps:
-            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+            - name: Check out repository
+              uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
               with:
                   persist-credentials: false
-            - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+
+            - name: Set up Node.js
+              uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
               with:
                   node-version: "24"
                   cache: npm
                   cache-dependency-path: services/paymentsService/package-lock.json
-            - run: npm ci --ignore-scripts --no-audit --no-fund
-            - run: npm run build
-            - run: npm run typecheck
-            - run: npm run lint
-            - run: npm run format:check
+
+            - name: Install locked dependencies
+              run: npm ci --ignore-scripts --no-audit --no-fund
+
+            - name: Build application
+              run: npm run build
+
+            - name: Check TypeScript types
+              run: npm run typecheck
+
+            - name: Check code formatting
+              run: npm run format:check
+
+            - name: Run static analysis (ESLint)
+              run: npm run lint
+
             - name: Initialize disposable broker topology
               run: python3 ../../infra/payments/provision-local.py
+
             - name: Initialize disposable database roles
               run: >-
                   docker exec -i -e DB_PASSWORD -e PAYMENTS_MIGRATION_PASSWORD
                   ${{ job.services.postgres.id }} psql -U postgres -d payments_test_ci
                   < ../../infra/payments/postgres/001-bootstrap.sql
-            - run: npm test
-            - name: Build runtime image
-              working-directory: .
-              run: docker build -f services/paymentsService/Dockerfile -t cluster-jam/payments:ci .
+
+            - name: Run automated tests
+              run: npm test
+
+    docker:
+        name: Build and push Docker image
+        needs: ci
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+              with:
+                  persist-credentials: false
+
+            - name: Prepare image metadata
+              id: meta
+              env:
+                  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+              run: |
+                  if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+                      if [ -z "${DOCKERHUB_USERNAME}" ]; then
+                          echo "::error::Missing required secret DOCKERHUB_USERNAME for push to main."
+                          exit 1
+                      fi
+                      echo "push=true" >> "${GITHUB_OUTPUT}"
+                      {
+                          echo "tags<<EOF"
+                          echo "${DOCKERHUB_USERNAME}/cluster-jam-payments:${GITHUB_SHA}"
+                          echo "${DOCKERHUB_USERNAME}/cluster-jam-payments:latest"
+                          echo "EOF"
+                      } >> "${GITHUB_OUTPUT}"
+                  else
+                      echo "push=false" >> "${GITHUB_OUTPUT}"
+                      echo "tags=cluster-jam-payments:ci-${GITHUB_RUN_ID}" >> "${GITHUB_OUTPUT}"
+                  fi
+
+            - name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@v3
+
+            - name: Log in to Docker Hub
+              if: steps.meta.outputs.push == 'true'
+              uses: docker/login-action@v3
+              with:
+                  username: ${{ secrets.DOCKERHUB_USERNAME }}
+                  password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+            - name: Build and push image
+              uses: docker/build-push-action@v6
+              with:
+                  context: .
+                  file: services/paymentsService/Dockerfile
+                  push: ${{ steps.meta.outputs.push == 'true' }}
+                  tags: ${{ steps.meta.outputs.tags }}
+                  cache-from: type=gha,scope=payments
+                  cache-to: type=gha,mode=max,scope=payments
