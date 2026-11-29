@@ -2,6 +2,7 @@
 
 import logging
 import os
+import ssl
 
 import uvicorn
 from pydantic import ValidationError
@@ -32,6 +33,20 @@ def main() -> None:
     configure_logging(
         environment=settings.app_env, log_level=settings.log_level
     )
+    if (
+        settings.tls_cert_file is not None
+        and settings.tls_key_file is not None
+        and settings.tls_ca_file is not None
+    ):
+        ssl_certfile: str | None = str(settings.tls_cert_file)
+        ssl_keyfile: str | None = str(settings.tls_key_file)
+        ssl_ca_certs: str | None = str(settings.tls_ca_file)
+        ssl_cert_reqs = ssl.CERT_REQUIRED
+    else:
+        ssl_certfile = None
+        ssl_keyfile = None
+        ssl_ca_certs = None
+        ssl_cert_reqs = ssl.CERT_NONE
     uvicorn.run(
         "personalization.bootstrap:create_app",
         factory=True,
@@ -43,6 +58,10 @@ def main() -> None:
         access_log=False,
         server_header=False,
         proxy_headers=False,
+        ssl_certfile=ssl_certfile,
+        ssl_keyfile=ssl_keyfile,
+        ssl_ca_certs=ssl_ca_certs,
+        ssl_cert_reqs=ssl_cert_reqs,
     )
 
 

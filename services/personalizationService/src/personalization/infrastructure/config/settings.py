@@ -59,6 +59,18 @@ class Settings(BaseSettings):
     grpc_tls_key_file: Path | None = Field(
         default=None, validation_alias="GRPC_TLS_KEY_FILE"
     )
+    grpc_tls_ca_file: Path | None = Field(
+        default=None, validation_alias="GRPC_TLS_CA_FILE"
+    )
+    tls_cert_file: Path | None = Field(
+        default=None, validation_alias="TLS_CERT_FILE"
+    )
+    tls_key_file: Path | None = Field(
+        default=None, validation_alias="TLS_KEY_FILE"
+    )
+    tls_ca_file: Path | None = Field(
+        default=None, validation_alias="TLS_CA_FILE"
+    )
     log_level: Literal["DEBUG", "INFO", "WARN", "ERROR"] = Field(
         default="INFO", validation_alias="LOG_LEVEL"
     )
@@ -85,7 +97,12 @@ class Settings(BaseSettings):
         le=30,
         validation_alias="DB_CONNECT_TIMEOUT_SECONDS",
     )
-    db_password_file: Path = Field(validation_alias="DB_PASSWORD_FILE")
+    db_password_file: Path | None = Field(
+        default=None, validation_alias="DB_PASSWORD_FILE"
+    )
+    db_password_value: SecretStr | None = Field(
+        default=None, validation_alias="DB_PASSWORD"
+    )
     supabase_issuer: AnyHttpUrl = Field(validation_alias="SUPABASE_ISSUER")
     supabase_jwks_url: AnyHttpUrl = Field(validation_alias="SUPABASE_JWKS_URL")
     image_max_width_px: int = Field(
@@ -118,6 +135,9 @@ class Settings(BaseSettings):
     )
     storage_key_file: Path | None = Field(
         default=None, validation_alias="SUPABASE_STORAGE_KEY_FILE"
+    )
+    storage_key_value: SecretStr | None = Field(
+        default=None, validation_alias="SUPABASE_STORAGE_KEY"
     )
     download_url_ttl_seconds: int = Field(
         default=60, ge=1, le=300, validation_alias="DOWNLOAD_URL_TTL_SECONDS"
@@ -170,19 +190,24 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def load_storage_key(self) -> Self:
-        """Load a mounted server secret only when Storage is enabled."""
+        """Load Storage secret only when Storage is enabled."""
         if not self.storage_enabled:
             return self
-        if self.storage_key_file is None:
+        if (
+            self.storage_key_value is not None
+            and self.storage_key_value.get_secret_value().strip()
+        ):
+            value = self.storage_key_value.get_secret_value().rstrip("\r\n")
+        elif self.storage_key_file is None:
             raise ValueError("SUPABASE_STORAGE_KEY_FILE is required")
-        try:
-            value = self.storage_key_file.read_text(encoding="utf-8").rstrip(
-                "\r\n"
-            )
-        except OSError, UnicodeError:
-            raise ValueError(
-                "Storage key file must be readable UTF-8"
-            ) from None
+        else:
+            try:
+                raw = self.storage_key_file.read_text(encoding="utf-8")
+                value = raw.rstrip("\r\n")
+            except OSError, UnicodeError:
+                raise ValueError(
+                    "Storage key file must be readable UTF-8"
+                ) from None
         if re.fullmatch(r"sb_secret_[A-Za-z0-9_-]{20,200}", value) is None:
             raise ValueError("A Supabase backend secret key is required")
         self._storage_key = SecretStr(value)
@@ -220,8 +245,27 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def validate_http_tls(self) -> Self:
+        """Require all HTTP mTLS paths together when any is set."""
+        tls_files = (self.tls_cert_file, self.tls_key_file, self.tls_ca_file)
+        if any(tls_files) and not all(tls_files):
+            raise ValueError(
+                "TLS_CERT_FILE, TLS_KEY_FILE and TLS_CA_FILE must be set "
+                "together"
+            )
+        return self
+
+    @model_validator(mode="after")
     def load_database_password(self) -> Self:
-        """Load a mounted secret without echoing invalid contents."""
+        """Load a database secret without echoing invalid contents."""
+        if self.db_password_value is not None:
+            password = self.db_password_value.get_secret_value().rstrip("\r\n")
+            if not password or password.isspace():
+                raise ValueError("DB_PASSWORD must not be empty")
+            self._database_password = SecretStr(password)
+            return self
+        if self.db_password_file is None:
+            raise ValueError("DB_PASSWORD_FILE is required")
         try:
             password = self.db_password_file.read_text(
                 encoding="utf-8"

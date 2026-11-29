@@ -1,2 +1,0 @@
-extend = "../../services/personalizationService/pyproject.toml"
-target-version = "py312"

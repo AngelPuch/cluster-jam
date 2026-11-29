@@ -1,0 +1,159 @@
+# Proxy inverso unico de Cluster JAM (VM A)
+# Tramo 1 (Cliente -> NGINX :443): TLS convencional (sin certificado de cliente).
+# Tramo 2 (NGINX -> Microservicios): HTTPS + mTLS obligatorio usando mtls-proxy.conf.
+# La imagen oficial nginx:alpine sustituye ${VM_B_IP} al iniciar (NGINX_ENVSUBST_FILTER=VM_B_IP).
+
+server {
+    listen 443 ssl;
+    server_name _;
+
+    ssl_certificate /certs/nginx.crt;
+    ssl_certificate_key /certs/nginx.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    client_max_body_size 1m;
+
+    # =========================================================================
+    # Microservicios locales en VM A (red interna Docker, puerto estandar 8080)
+    # =========================================================================
+
+    # --- Auth Service (VM A) ---
+    location ~ ^/api/v1/(registrations|sessions|session-renewals|password-recoveries|password-recovery-requests)(/|$) {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name auth;
+        proxy_pass https://auth:8080;
+    }
+
+    location = /health/auth/live {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name auth;
+        proxy_pass https://auth:8080/health/live;
+    }
+
+    location = /health/auth/ready {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name auth;
+        proxy_pass https://auth:8080/health/ready;
+    }
+
+    # --- Profile Service (VM A) ---
+    location ~ ^/api/v1/profiles(/|$) {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name profile;
+        proxy_pass https://profile:8080;
+    }
+
+    location = /health/profile/live {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name profile;
+        proxy_pass https://profile:8080/health/live;
+    }
+
+    location = /health/profile/ready {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name profile;
+        proxy_pass https://profile:8080/health/ready;
+    }
+
+    # --- Catalog Service (VM A) ---
+    location ~ ^/api/v1/(products|catalog/references|admin/products|admin/variants|internal)(/|$) {
+        client_max_body_size 11m;
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name catalog;
+        proxy_pass https://catalog:8080;
+    }
+
+    location = /health/catalog/live {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name catalog;
+        proxy_pass https://catalog:8080/health/live;
+    }
+
+    location = /health/catalog/ready {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name catalog;
+        proxy_pass https://catalog:8080/health/ready;
+    }
+
+    # --- (Futuro) Reports Service (VM A, REST en puerto estandar 8080) ---
+    # location ~ ^/api/v1/reports(/|$) {
+    #     include /etc/nginx/mtls-proxy.conf;
+    #     proxy_ssl_name reports;
+    #     proxy_pass https://reports:8080;
+    # }
+    # location = /health/reports/live {
+    #     include /etc/nginx/mtls-proxy.conf;
+    #     proxy_ssl_name reports;
+    #     proxy_pass https://reports:8080/health/live;
+    # }
+    # location = /health/reports/ready {
+    #     include /etc/nginx/mtls-proxy.conf;
+    #     proxy_ssl_name reports;
+    #     proxy_pass https://reports:8080/health/ready;
+    # }
+
+    # =========================================================================
+    # Microservicios remotos en VM B (LAN HTTPS + mTLS, verifica SAN DNS:<servicio>)
+    # =========================================================================
+
+    # --- Personalization Service (VM B :8441 -> :8080) ---
+    location ~ ^/api/v1/(files|prints|admin/prints|admin/template-versions|admin/design-drafts)(/|$) {
+        client_max_body_size 11m;
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name personalization;
+        proxy_pass https://${VM_B_IP}:8441;
+    }
+
+    location = /health/personalization/live {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name personalization;
+        proxy_pass https://${VM_B_IP}:8441/health/live;
+    }
+
+    location = /health/personalization/ready {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name personalization;
+        proxy_pass https://${VM_B_IP}:8441/health/ready;
+    }
+
+    # --- Payments Service (VM B :8442 -> :8080) ---
+    location ~ ^/api/v1/(payments|webhooks/stripe)(/|$) {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name payments;
+        proxy_pass https://${VM_B_IP}:8442;
+    }
+
+    location = /health/payments/live {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name payments;
+        proxy_pass https://${VM_B_IP}:8442/health/live;
+    }
+
+    location = /health/payments/ready {
+        include /etc/nginx/mtls-proxy.conf;
+        proxy_ssl_name payments;
+        proxy_pass https://${VM_B_IP}:8442/health/ready;
+    }
+
+    # --- (Futuro) Orders Service (VM B :8443 -> :8080) ---
+    # location ~ ^/api/v1/orders(/|$) {
+    #     include /etc/nginx/mtls-proxy.conf;
+    #     proxy_ssl_name orders;
+    #     proxy_pass https://${VM_B_IP}:8443;
+    # }
+    # location = /health/orders/live {
+    #     include /etc/nginx/mtls-proxy.conf;
+    #     proxy_ssl_name orders;
+    #     proxy_pass https://${VM_B_IP}:8443/health/live;
+    # }
+    # location = /health/orders/ready {
+    #     include /etc/nginx/mtls-proxy.conf;
+    #     proxy_ssl_name orders;
+    #     proxy_pass https://${VM_B_IP}:8443/health/ready;
+    # }
+
+    location = /health/gateway {
+        default_type application/json;
+        return 200 '{"status":"ok","gateway":"nginx"}';
+    }
+}

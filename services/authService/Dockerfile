@@ -34,5 +34,5 @@ COPY --from=build /workspace/services/authService/dist ./dist
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
-    CMD ["node", "-e", "fetch('http://127.0.0.1:8080/health/live',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    CMD ["node", "-e", "if(process.env.TLS_CERT_FILE){require('node:net').connect(Number(process.env.HTTP_PORT||8080),'127.0.0.1',()=>process.exit(0)).on('error',()=>process.exit(1))}else{fetch('http://127.0.0.1:'+(process.env.HTTP_PORT||8080)+'/health/live',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))}"]
 CMD ["node", "dist/main.js"]

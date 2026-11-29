@@ -1,0 +1,363 @@
+# VM B - Nodo Comercio, Pagos y Personalizacion
+# Servicios activos: personalization (+ worker + grpc + db-personalizacion), payments (+ db-pagos)
+# Servicio futuro (comentado): orders (+ db-orders)
+# Uso:
+#   cd infra/node-b
+#   docker compose pull
+#   docker compose up -d
+
+name: cluster-jam-node-b
+
+x-logging: &logging
+    driver: json-file
+    options:
+        max-size: "10m"
+        max-file: "3"
+
+services:
+    # --- Personalization Service (REST + Worker Pillow + gRPC + PostgreSQL dedicado) ---
+    db-personalizacion:
+        image: postgres:17.11-bookworm
+        container_name: cluster-jam-db-personalizacion
+        environment:
+            POSTGRES_DB: personalizacion_db
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: ${PERSONALIZATION_POSTGRES_ADMIN_PASSWORD:?Set PERSONALIZATION_POSTGRES_ADMIN_PASSWORD}
+            PERSONALIZATION_DB_PASSWORD: ${PERSONALIZATION_DB_PASSWORD:?Set PERSONALIZATION_DB_PASSWORD}
+        volumes:
+            - personalization-data:/var/lib/postgresql/data
+            - ../postgres/001-bootstrap-personalization.sql:/docker-entrypoint-initdb.d/001-bootstrap.sql:ro
+        networks:
+            - personalization-db
+        healthcheck:
+            test: ["CMD", "pg_isready", "-U", "postgres", "-d", "personalizacion_db"]
+            interval: 5s
+            timeout: 3s
+            start_period: 10s
+            retries: 12
+        restart: unless-stopped
+        mem_limit: 512m
+        cpus: 0.75
+        pids_limit: 128
+        logging: *logging
+
+    personalization-migrate:
+        image: angelph/cluster-jam-personalization:${IMAGE_TAG:-latest}
+        container_name: cluster-jam-personalization-migrate
+        command: ["python", "-m", "personalization.infrastructure.database.migrate", "upgrade"]
+        environment:
+            APP_ENV: production
+            DB_HOST: db-personalizacion
+            DB_PORT: "5432"
+            DB_NAME: personalizacion_db
+            DB_USER: app_personalizacion
+            DB_SCHEMA: app
+            DB_PASSWORD: ${PERSONALIZATION_DB_PASSWORD:?Set PERSONALIZATION_DB_PASSWORD}
+            SUPABASE_ISSUER: ${SUPABASE_URL:?Set SUPABASE_URL}/auth/v1
+            SUPABASE_JWKS_URL: ${SUPABASE_URL:?Set SUPABASE_URL}/auth/v1/.well-known/jwks.json
+        depends_on:
+            db-personalizacion:
+                condition: service_healthy
+        networks:
+            - personalization-db
+        restart: "no"
+        mem_limit: 256m
+        cpus: 0.5
+        pids_limit: 64
+        logging: *logging
+
+    personalization:
+        image: angelph/cluster-jam-personalization:${IMAGE_TAG:-latest}
+        container_name: cluster-jam-personalization
+        environment:
+            APP_ENV: production
+            HTTP_HOST: 0.0.0.0
+            HTTP_PORT: "8080"
+            HTTP_WORKERS: ${PERSONALIZATION_HTTP_WORKERS:-2}
+            LOG_LEVEL: ${LOG_LEVEL:-INFO}
+            DB_HOST: db-personalizacion
+            DB_PORT: "5432"
+            DB_NAME: personalizacion_db
+            DB_USER: app_personalizacion
+            DB_SCHEMA: app
+            DB_PASSWORD: ${PERSONALIZATION_DB_PASSWORD:?Set PERSONALIZATION_DB_PASSWORD}
+            SUPABASE_ISSUER: ${SUPABASE_URL:?Set SUPABASE_URL}/auth/v1
+            SUPABASE_JWKS_URL: ${SUPABASE_URL:?Set SUPABASE_URL}/auth/v1/.well-known/jwks.json
+            STORAGE_ENABLED: ${PERSONALIZATION_STORAGE_ENABLED:-false}
+            SUPABASE_STORAGE_BUCKET: ${PERSONALIZATION_STORAGE_BUCKET:-personalization-originals}
+            SUPABASE_STORAGE_KEY: ${PERSONALIZATION_STORAGE_KEY:-}
+            TLS_CERT_FILE: /certs/personalization.crt
+            TLS_KEY_FILE: /certs/personalization.key
+            TLS_CA_FILE: /certs/ca.crt
+        ports:
+            - "8441:8080"
+        volumes:
+            - ../certs/personalization.crt:/certs/personalization.crt:ro
+            - ../certs/personalization.key:/certs/personalization.key:ro
+            - ../certs/ca.crt:/certs/ca.crt:ro
+        depends_on:
+            db-personalizacion:
+                condition: service_healthy
+            personalization-migrate:
+                condition: service_completed_successfully
+        networks:
+            - backend-b
+            - personalization-db
+        healthcheck:
+            test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+            interval: 10s
+            timeout: 3s
+            start_period: 15s
+            retries: 3
+        restart: unless-stopped
+        mem_limit: 512m
+        cpus: 1.0
+        pids_limit: 128
+        logging: *logging
+
+    personalization-worker:
+        image: angelph/cluster-jam-personalization:${IMAGE_TAG:-latest}
+        container_name: cluster-jam-personalization-worker
+        command: ["python", "-m", "personalization.interfaces.workers.images"]
+        environment:
+            APP_ENV: production
+            LOG_LEVEL: ${LOG_LEVEL:-INFO}
+            DB_HOST: db-personalizacion
+            DB_PORT: "5432"
+            DB_NAME: personalizacion_db
+            DB_USER: app_personalizacion
+            DB_SCHEMA: app
+            DB_PASSWORD: ${PERSONALIZATION_DB_PASSWORD:?Set PERSONALIZATION_DB_PASSWORD}
+            SUPABASE_ISSUER: ${SUPABASE_URL:?Set SUPABASE_URL}/auth/v1
+            SUPABASE_JWKS_URL: ${SUPABASE_URL:?Set SUPABASE_URL}/auth/v1/.well-known/jwks.json
+            STORAGE_ENABLED: ${PERSONALIZATION_STORAGE_ENABLED:-false}
+            SUPABASE_STORAGE_BUCKET: ${PERSONALIZATION_STORAGE_BUCKET:-personalization-originals}
+            SUPABASE_STORAGE_KEY: ${PERSONALIZATION_STORAGE_KEY:-}
+            WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-10}
+            WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-10}
+            WORKER_HEARTBEAT_FILE: /tmp/personalization-images-health.json
+        depends_on:
+            db-personalizacion:
+                condition: service_healthy
+            personalization-migrate:
+                condition: service_completed_successfully
+        networks:
+            - backend-b
+            - personalization-db
+        healthcheck:
+            test: ["CMD", "python", "-m", "personalization.interfaces.workers.health"]
+            interval: 10s
+            timeout: 3s
+            start_period: 15s
+            retries: 3
+        restart: unless-stopped
+        # Absorbe picos de Pillow decodificando imagenes de hasta 10 MB / 16 MP.
+        mem_limit: 768m
+        cpus: 1.5
+        pids_limit: 128
+        logging: *logging
+
+    personalization-grpc:
+        image: angelph/cluster-jam-personalization:${IMAGE_TAG:-latest}
+        container_name: cluster-jam-personalization-grpc
+        command: ["python", "-m", "personalization.interfaces.grpc.server"]
+        environment:
+            APP_ENV: production
+            LOG_LEVEL: ${LOG_LEVEL:-INFO}
+            GRPC_HOST: 0.0.0.0
+            GRPC_PORT: "50051"
+            DB_HOST: db-personalizacion
+            DB_PORT: "5432"
+            DB_NAME: personalizacion_db
+            DB_USER: app_personalizacion
+            DB_SCHEMA: app
+            DB_PASSWORD: ${PERSONALIZATION_DB_PASSWORD:?Set PERSONALIZATION_DB_PASSWORD}
+            SUPABASE_ISSUER: ${SUPABASE_URL:?Set SUPABASE_URL}/auth/v1
+            SUPABASE_JWKS_URL: ${SUPABASE_URL:?Set SUPABASE_URL}/auth/v1/.well-known/jwks.json
+            GRPC_TLS_CERTIFICATE_FILE: /certs/personalization-grpc.crt
+            GRPC_TLS_KEY_FILE: /certs/personalization-grpc.key
+            GRPC_TLS_CA_FILE: /certs/ca.crt
+        volumes:
+            - ../certs/personalization-grpc.crt:/certs/personalization-grpc.crt:ro
+            - ../certs/personalization-grpc.key:/certs/personalization-grpc.key:ro
+            - ../certs/ca.crt:/certs/ca.crt:ro
+        expose:
+            - "50051"
+        depends_on:
+            db-personalizacion:
+                condition: service_healthy
+            personalization-migrate:
+                condition: service_completed_successfully
+        networks:
+            - backend-b
+            - personalization-db
+        healthcheck:
+            test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 50051), 2).close()"]
+            interval: 10s
+            timeout: 3s
+            start_period: 15s
+            retries: 3
+        restart: unless-stopped
+        mem_limit: 256m
+        cpus: 0.5
+        pids_limit: 64
+        logging: *logging
+
+    # --- Payments Service + PostgreSQL dedicado ---
+    db-pagos:
+        image: postgres:17.11-bookworm
+        container_name: cluster-jam-db-pagos
+        environment:
+            POSTGRES_DB: payments_db
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: ${PAYMENTS_POSTGRES_ADMIN_PASSWORD:?Set PAYMENTS_POSTGRES_ADMIN_PASSWORD}
+            DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?Set PAYMENTS_DB_PASSWORD}
+            PAYMENTS_MIGRATION_PASSWORD: ${PAYMENTS_MIGRATION_PASSWORD:?Set PAYMENTS_MIGRATION_PASSWORD}
+        volumes:
+            - payments-data:/var/lib/postgresql/data
+            - ../postgres/001-bootstrap-payments.sql:/docker-entrypoint-initdb.d/001-bootstrap.sql:ro
+        networks:
+            - payments-db
+        healthcheck:
+            test: ["CMD", "pg_isready", "-U", "postgres", "-d", "payments_db"]
+            interval: 5s
+            timeout: 3s
+            start_period: 10s
+            retries: 12
+        restart: unless-stopped
+        mem_limit: 384m
+        cpus: 0.75
+        pids_limit: 128
+        logging: *logging
+
+    payments-migrate:
+        image: angelph/cluster-jam-payments:${IMAGE_TAG:-latest}
+        container_name: cluster-jam-payments-migrate
+        command: ["node", "dist/commands/migrate.js"]
+        environment:
+            APP_ENV: development
+            DB_HOST: db-pagos
+            DB_PORT: "5432"
+            DB_NAME: payments_db
+            DB_USER: migrator_pagos
+            DB_PASSWORD: ${PAYMENTS_MIGRATION_PASSWORD:?Set PAYMENTS_MIGRATION_PASSWORD}
+            PAYMENTS_MIGRATION_PASSWORD: ${PAYMENTS_MIGRATION_PASSWORD:?Set PAYMENTS_MIGRATION_PASSWORD}
+            DB_SSL: "false"
+            RABBITMQ_ENABLED: "false"
+        depends_on:
+            db-pagos:
+                condition: service_healthy
+        networks:
+            - payments-db
+        healthcheck:
+            disable: true
+        restart: "no"
+        mem_limit: 256m
+        cpus: 0.5
+        pids_limit: 64
+        logging: *logging
+
+    payments:
+        image: angelph/cluster-jam-payments:${IMAGE_TAG:-latest}
+        container_name: cluster-jam-payments
+        environment:
+            NODE_ENV: production
+            APP_ENV: development
+            HTTP_PORT: "8080"
+            LOG_LEVEL: ${LOG_LEVEL:-INFO}
+            DB_HOST: db-pagos
+            DB_PORT: "5432"
+            DB_NAME: payments_db
+            DB_USER: app_pagos
+            DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?Set PAYMENTS_DB_PASSWORD}
+            DB_SSL: "false"
+            SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL}
+            STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+            STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+            RABBITMQ_ENABLED: ${PAYMENTS_RABBITMQ_ENABLED:-true}
+            RABBITMQ_URI: amqps://payments-consumer:${RABBITMQ_PAYMENTS_PASSWORD:?Set RABBITMQ_PAYMENTS_PASSWORD}@rabbitmq:5671/clusterjam
+            RABBITMQ_CA_PATH: /certs/ca.crt
+            TLS_CERT_FILE: /certs/payments.crt
+            TLS_KEY_FILE: /certs/payments.key
+            TLS_CA_FILE: /certs/ca.crt
+        # Resuelve el hostname DNS 'rabbitmq' hacia VM A para validar SAN=DNS:rabbitmq y SNI en Node 24.
+        extra_hosts:
+            - "rabbitmq:${VM_A_IP:?Set VM_A_IP}"
+        ports:
+            - "8442:8080"
+        volumes:
+            - ../certs/payments.crt:/certs/payments.crt:ro
+            - ../certs/payments.key:/certs/payments.key:ro
+            - ../certs/ca.crt:/certs/ca.crt:ro
+        depends_on:
+            db-pagos:
+                condition: service_healthy
+            payments-migrate:
+                condition: service_completed_successfully
+        networks:
+            - backend-b
+            - payments-db
+        healthcheck:
+            test: ["CMD", "node", "-e", "require('net').connect(8080,'127.0.0.1',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+            interval: 10s
+            timeout: 3s
+            start_period: 15s
+            retries: 3
+        restart: unless-stopped
+        mem_limit: 384m
+        cpus: 0.75
+        pids_limit: 128
+        logging: *logging
+
+    # --- (Futuro) Orders Service + PostgreSQL dedicado (REST :8443 -> :8080, gRPC client hacia personalization-grpc:50051) ---
+    # db-orders:
+    #     image: postgres:17.11-bookworm
+    #     container_name: cluster-jam-db-orders
+    #     networks: [orders-db]
+    #     volumes: [orders-data:/var/lib/postgresql/data]
+    #     mem_limit: 512m
+    #     cpus: 0.75
+    #     pids_limit: 128
+    #
+    # orders:
+    #     image: angelph/cluster-jam-orders:${IMAGE_TAG:-latest}
+    #     container_name: cluster-jam-orders
+    #     environment:
+    #         HTTP_PORT: "8080"
+    #         SERVER_PORT: "8080"
+    #         JAVA_TOOL_OPTIONS: ${ORDERS_JAVA_OPTS:--Xmx512m}
+    #         TLS_CERT_FILE: /certs/orders.crt
+    #         TLS_KEY_FILE: /certs/orders.key
+    #         TLS_CA_FILE: /certs/ca.crt
+    #         PERSONALIZATION_GRPC_TARGET: personalization-grpc:50051
+    #         PERSONALIZATION_GRPC_CLIENT_CERT: /certs/orders-client.crt
+    #         PERSONALIZATION_GRPC_CLIENT_KEY: /certs/orders-client.key
+    #     extra_hosts:
+    #         - "rabbitmq:${VM_A_IP:?Set VM_A_IP}"
+    #     ports:
+    #         - "8443:8080"
+    #     volumes:
+    #         - ../certs/orders.crt:/certs/orders.crt:ro
+    #         - ../certs/orders.key:/certs/orders.key:ro
+    #         - ../certs/orders-client.crt:/certs/orders-client.crt:ro
+    #         - ../certs/orders-client.key:/certs/orders-client.key:ro
+    #         - ../certs/ca.crt:/certs/ca.crt:ro
+    #     networks: [backend-b, orders-db]
+    #     mem_limit: 896m
+    #     cpus: 1.5
+    #     pids_limit: 256
+
+networks:
+    backend-b:
+        driver: bridge
+    personalization-db:
+        internal: true
+    payments-db:
+        internal: true
+    # orders-db:
+    #     internal: true
+
+volumes:
+    personalization-data:
+    payments-data:
+    # orders-data:

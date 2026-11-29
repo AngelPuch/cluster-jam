@@ -33,6 +33,15 @@ def test_tls_bytes_and_paths_are_validated_without_secret_reprs(
     key.write_bytes(tls.server.private_key)
     assert load_tls(certificate, key) == tls.server
     assert tls.server.credentials() is not None
+    ca = tmp_path / "ca.crt"
+    ca.write_bytes(tls.root_certificate)
+    mtls = load_tls(certificate, key, ca)
+    assert mtls.ca_certificate == tls.root_certificate
+    assert mtls.credentials() is not None
+    with pytest.raises(TlsConfigurationError):
+        validate_tls(
+            tls.server.certificate, tls.server.private_key, b"invalid-ca"
+        )
     with pytest.raises(TlsConfigurationError):
         load_tls(None, None)
     with pytest.raises(TlsConfigurationError):

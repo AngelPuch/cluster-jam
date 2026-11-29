@@ -1,0 +1,379 @@
+# VM A - Nodo Gateway, Identidad y Catalogo
+# Servicios activos: nginx, rabbitmq, auth, profile (+ db-profile), catalog (+ db-catalogo)
+# Servicio futuro (comentado): reports (+ db-reports)
+# Uso:
+#   cd infra/node-a
+#   docker compose pull
+#   docker compose up -d rabbitmq && bash ../rabbitmq/init-broker.sh
+#   docker compose up -d
+
+name: cluster-jam-node-a
+
+x-logging: &logging
+    driver: json-file
+    options:
+        max-size: "10m"
+        max-file: "3"
+
+services:
+    nginx:
+        image: nginx:1.27-alpine
+        container_name: cluster-jam-nginx
+        environment:
+            VM_B_IP: ${VM_B_IP:?Set VM_B_IP}
+            NGINX_ENVSUBST_FILTER: VM_B_IP
+        ports:
+            - "443:443"
+        volumes:
+            - ../nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+            - ../nginx/mtls-proxy.conf:/etc/nginx/mtls-proxy.conf:ro
+            - ../certs/nginx.crt:/certs/nginx.crt:ro
+            - ../certs/nginx.key:/certs/nginx.key:ro
+            - ../certs/nginx-client.crt:/certs/nginx-client.crt:ro
+            - ../certs/nginx-client.key:/certs/nginx-client.key:ro
+            - ../certs/ca.crt:/certs/ca.crt:ro
+        depends_on:
+            - auth
+            - profile
+            - catalog
+        networks:
+            - backend-a
+        restart: unless-stopped
+        mem_limit: 128m
+        cpus: 0.5
+        pids_limit: 128
+        logging: *logging
+
+    rabbitmq:
+        image: rabbitmq:4-management-alpine
+        container_name: cluster-jam-rabbitmq
+        hostname: rabbitmq
+        environment:
+            RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER}
+            RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS}
+            RABBITMQ_DEFAULT_VHOST: clusterjam
+        ports:
+            - "5671:5671"
+            - "127.0.0.1:15672:15672"
+        volumes:
+            - ../rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+            - ../certs/ca.crt:/certs/ca.crt:ro
+            - ../certs/rabbitmq.crt:/certs/rabbitmq.crt:ro
+            - ../certs/rabbitmq.key:/certs/rabbitmq.key:ro
+            - rabbitmq-data:/var/lib/rabbitmq
+        networks:
+            - backend-a
+        healthcheck:
+            test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+            interval: 10s
+            timeout: 5s
+            start_period: 25s
+            retries: 12
+        restart: unless-stopped
+        mem_limit: 768m
+        cpus: 1.0
+        pids_limit: 256
+        logging: *logging
+
+    # --- Auth Service (sin PostgreSQL local; usa Supabase Auth + Outbox Cloud) ---
+    auth:
+        image: angelph/cluster-jam-auth:${IMAGE_TAG:-latest}
+        container_name: cluster-jam-auth
+        environment:
+            NODE_ENV: production
+            APP_ENV: staging
+            HTTP_PORT: "8080"
+            LOG_LEVEL: ${LOG_LEVEL:-INFO}
+            SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL}
+            SUPABASE_JWKS_URL: ${SUPABASE_URL:?Set SUPABASE_URL}/auth/v1/.well-known/jwks.json
+            SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?Set SUPABASE_PUBLISHABLE_KEY}
+            OUTBOX_PUBLISHER_ENABLED: ${AUTH_OUTBOX_ENABLED:-true}
+            OUTBOX_DATABASE_URL: ${AUTH_OUTBOX_DATABASE_URL:?Set AUTH_OUTBOX_DATABASE_URL}
+            OUTBOX_DATABASE_SSL: "true"
+            OUTBOX_DATABASE_CA_PATH: /certs/supabase-ca.crt
+            NODE_EXTRA_CA_CERTS: /certs/ca.crt
+            RABBITMQ_URL: amqps://auth-publisher:${RABBITMQ_AUTH_PASSWORD:?Set RABBITMQ_AUTH_PASSWORD}@rabbitmq:5671/clusterjam
+            TLS_CERT_FILE: /certs/auth.crt
+            TLS_KEY_FILE: /certs/auth.key
+            TLS_CA_FILE: /certs/ca.crt
+        volumes:
+            - ../certs/auth.crt:/certs/auth.crt:ro
+            - ../certs/auth.key:/certs/auth.key:ro
+            - ../certs/ca.crt:/certs/ca.crt:ro
+            - ../certs/supabase-ca.crt:/certs/supabase-ca.crt:ro
+        expose:
+            - "8080"
+        depends_on:
+            rabbitmq:
+                condition: service_healthy
+        networks:
+            - backend-a
+        healthcheck:
+            test: ["CMD", "node", "-e", "require('net').connect(8080,'127.0.0.1',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+            interval: 10s
+            timeout: 3s
+            start_period: 15s
+            retries: 3
+        restart: unless-stopped
+        mem_limit: 384m
+        cpus: 0.75
+        pids_limit: 128
+        logging: *logging
+
+    # --- Profile Service + PostgreSQL dedicado ---
+    db-profile:
+        image: postgres:17.11-bookworm
+        container_name: cluster-jam-db-profile
+        environment:
+            POSTGRES_DB: profile_db
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: ${PROFILE_POSTGRES_ADMIN_PASSWORD:?Set PROFILE_POSTGRES_ADMIN_PASSWORD}
+            PROFILE_DB_PASSWORD: ${PROFILE_DB_PASSWORD:?Set PROFILE_DB_PASSWORD}
+            PROFILE_MIGRATION_PASSWORD: ${PROFILE_MIGRATION_PASSWORD:?Set PROFILE_MIGRATION_PASSWORD}
+        volumes:
+            - profile-data:/var/lib/postgresql/data
+            - ../postgres/001-bootstrap-profile.sql:/docker-entrypoint-initdb.d/001-bootstrap.sql:ro
+        networks:
+            - profile-db
+        healthcheck:
+            test: ["CMD", "pg_isready", "-U", "postgres", "-d", "profile_db"]
+            interval: 5s
+            timeout: 3s
+            start_period: 10s
+            retries: 12
+        restart: unless-stopped
+        mem_limit: 384m
+        cpus: 0.75
+        pids_limit: 128
+        logging: *logging
+
+    profile-migrate:
+        image: angelph/cluster-jam-profile:${IMAGE_TAG:-latest}
+        container_name: cluster-jam-profile-migrate
+        command: ["node", "dist/commands/profile-migrate.command.js"]
+        environment:
+            APP_ENV: development
+            DB_HOST: db-profile
+            DB_PORT: "5432"
+            DB_NAME: profile_db
+            DB_USER: migrator_profile
+            DB_PASSWORD: ${PROFILE_MIGRATION_PASSWORD:?Set PROFILE_MIGRATION_PASSWORD}
+            DB_SSL: "false"
+            DB_RUNTIME_ROLE: app_profile
+        depends_on:
+            db-profile:
+                condition: service_healthy
+        networks:
+            - profile-db
+        healthcheck:
+            disable: true
+        restart: "no"
+        mem_limit: 256m
+        cpus: 0.5
+        pids_limit: 64
+        logging: *logging
+
+    profile:
+        image: angelph/cluster-jam-profile:${IMAGE_TAG:-latest}
+        container_name: cluster-jam-profile
+        environment:
+            NODE_ENV: production
+            APP_ENV: development
+            HTTP_PORT: "8080"
+            LOG_LEVEL: ${LOG_LEVEL:-INFO}
+            DB_HOST: db-profile
+            DB_PORT: "5432"
+            DB_NAME: profile_db
+            DB_USER: app_profile
+            DB_PASSWORD: ${PROFILE_DB_PASSWORD:?Set PROFILE_DB_PASSWORD}
+            DB_SSL: "false"
+            SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL}
+            SUPABASE_JWKS_URL: ${SUPABASE_URL:?Set SUPABASE_URL}/auth/v1/.well-known/jwks.json
+            RABBITMQ_CONSUMER_ENABLED: "true"
+            RABBITMQ_URI: amqps://profile-consumer:${RABBITMQ_PROFILE_PASSWORD:?Set RABBITMQ_PROFILE_PASSWORD}@rabbitmq:5671/clusterjam
+            RABBITMQ_CA_PATH: /certs/ca.crt
+            TLS_CERT_FILE: /certs/profile.crt
+            TLS_KEY_FILE: /certs/profile.key
+            TLS_CA_FILE: /certs/ca.crt
+        volumes:
+            - ../certs/profile.crt:/certs/profile.crt:ro
+            - ../certs/profile.key:/certs/profile.key:ro
+            - ../certs/ca.crt:/certs/ca.crt:ro
+        expose:
+            - "8080"
+        depends_on:
+            db-profile:
+                condition: service_healthy
+            profile-migrate:
+                condition: service_completed_successfully
+            rabbitmq:
+                condition: service_healthy
+        networks:
+            - backend-a
+            - profile-db
+        healthcheck:
+            test: ["CMD", "node", "-e", "require('net').connect(8080,'127.0.0.1',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+            interval: 10s
+            timeout: 3s
+            start_period: 15s
+            retries: 3
+        restart: unless-stopped
+        mem_limit: 384m
+        cpus: 0.75
+        pids_limit: 128
+        logging: *logging
+
+    # --- Catalog Service + PostgreSQL dedicado + migrador Flyway ---
+    db-catalogo:
+        image: postgres:18.7-bookworm
+        container_name: cluster-jam-db-catalogo
+        environment:
+            POSTGRES_DB: catalogo_db
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: ${CATALOG_POSTGRES_ADMIN_PASSWORD:?Set CATALOG_POSTGRES_ADMIN_PASSWORD}
+            CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD}
+            CATALOG_MIGRATION_PASSWORD: ${CATALOG_MIGRATION_PASSWORD:?Set CATALOG_MIGRATION_PASSWORD}
+        volumes:
+            - catalog-data:/var/lib/postgresql
+            - ../postgres/001-bootstrap-catalog.sql:/docker-entrypoint-initdb.d/001-bootstrap.sql:ro
+        networks:
+            - catalog-db
+        healthcheck:
+            test: ["CMD", "pg_isready", "-U", "postgres", "-d", "catalogo_db"]
+            interval: 5s
+            timeout: 3s
+            start_period: 10s
+            retries: 12
+        restart: unless-stopped
+        mem_limit: 512m
+        cpus: 0.75
+        pids_limit: 128
+        logging: *logging
+
+    catalog-migrate:
+        image: flyway/flyway:11-alpine
+        container_name: cluster-jam-catalog-migrate
+        command:
+            - "-url=jdbc:postgresql://db-catalogo:5432/catalogo_db"
+            - "-user=migrator_catalogo"
+            - "-password=${CATALOG_MIGRATION_PASSWORD:?Set CATALOG_MIGRATION_PASSWORD}"
+            - "-schemas=app"
+            - "-defaultSchema=app"
+            - "-createSchemas=false"
+            - "-baselineOnMigrate=false"
+            - "migrate"
+        volumes:
+            - ../../services/catalogService/src/main/java/com/clusterjam/catalog/infrastructure/database/migrations:/flyway/sql:ro
+        depends_on:
+            db-catalogo:
+                condition: service_healthy
+        networks:
+            - catalog-db
+        restart: "no"
+        mem_limit: 256m
+        cpus: 0.5
+        pids_limit: 64
+        logging: *logging
+
+    catalog:
+        image: angelph/cluster-jam-catalog:${IMAGE_TAG:-latest}
+        container_name: cluster-jam-catalog
+        environment:
+            APP_ENV: production
+            SPRING_PROFILES_ACTIVE: mtls
+            HTTP_ADDRESS: 0.0.0.0
+            HTTP_PORT: "8080"
+            SERVER_PORT: "8080"
+            JAVA_TOOL_OPTIONS: ${CATALOG_JAVA_OPTS:--Xmx512m}
+            LOG_LEVEL: ${LOG_LEVEL:-INFO}
+            CATALOG_DB_URL: jdbc:postgresql://db-catalogo:5432/catalogo_db
+            CATALOG_DB_USER: app_catalogo
+            CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD}
+            CATALOG_CURSOR_KEY: ${CATALOG_CURSOR_KEY:?Set CATALOG_CURSOR_KEY}
+            SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL}
+            CATALOG_PHOTOS_BUCKET: ${CATALOG_PHOTOS_BUCKET:-catalog-photos}
+            CATALOG_STORAGE_KEY: ${CATALOG_STORAGE_KEY:-}
+            CATALOG_MESSAGING_ENABLED: ${CATALOG_MESSAGING_ENABLED:-true}
+            CATALOG_OUTBOX_PUBLISHER_ENABLED: ${CATALOG_OUTBOX_PUBLISHER_ENABLED:-true}
+            CATALOG_RABBITMQ_HOST: rabbitmq
+            CATALOG_RABBITMQ_PORT: "5671"
+            CATALOG_RABBITMQ_VHOST: clusterjam
+            CATALOG_RABBITMQ_USER: catalog-consumer
+            CATALOG_RABBITMQ_PASSWORD: ${RABBITMQ_CATALOG_PASSWORD:?Set RABBITMQ_CATALOG_PASSWORD}
+            CATALOG_RABBITMQ_TLS: "true"
+            TLS_CERT_FILE: /certs/catalog.crt
+            TLS_KEY_FILE: /certs/catalog.key
+            TLS_CA_FILE: /certs/ca.crt
+            RABBITMQ_CA_FILE: /certs/ca.crt
+        volumes:
+            - ../certs/catalog.crt:/certs/catalog.crt:ro
+            - ../certs/catalog.key:/certs/catalog.key:ro
+            - ../certs/ca.crt:/certs/ca.crt:ro
+        expose:
+            - "8080"
+        depends_on:
+            db-catalogo:
+                condition: service_healthy
+            catalog-migrate:
+                condition: service_completed_successfully
+            rabbitmq:
+                condition: service_healthy
+        networks:
+            - backend-a
+            - catalog-db
+        # Runtime eclipse-temurin:21-jre-jammy (Ubuntu 22.04) incluye GNU bash con /dev/tcp.
+        healthcheck:
+            test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+            interval: 10s
+            timeout: 3s
+            start_period: 25s
+            retries: 3
+        restart: unless-stopped
+        mem_limit: 1024m
+        cpus: 1.5
+        pids_limit: 256
+        logging: *logging
+
+    # --- (Futuro) Reports Service + PostgreSQL dedicado (REST en puerto interno 8080) ---
+    # db-reports:
+    #     image: postgres:17.11-bookworm
+    #     container_name: cluster-jam-db-reports
+    #     networks: [reports-db]
+    #     volumes: [reports-data:/var/lib/postgresql/data]
+    #     mem_limit: 384m
+    #     cpus: 0.75
+    #     pids_limit: 128
+    #
+    # reports:
+    #     image: angelph/cluster-jam-reports:${IMAGE_TAG:-latest}
+    #     container_name: cluster-jam-reports
+    #     environment:
+    #         HTTP_PORT: "8080"
+    #         TLS_CERT_FILE: /certs/reports.crt
+    #         TLS_KEY_FILE: /certs/reports.key
+    #         TLS_CA_FILE: /certs/ca.crt
+    #     volumes:
+    #         - ../certs/reports.crt:/certs/reports.crt:ro
+    #         - ../certs/reports.key:/certs/reports.key:ro
+    #         - ../certs/ca.crt:/certs/ca.crt:ro
+    #     expose: ["8080"]
+    #     networks: [backend-a, reports-db]
+    #     mem_limit: 384m
+    #     cpus: 0.75
+    #     pids_limit: 128
+
+networks:
+    backend-a:
+        driver: bridge
+    profile-db:
+        internal: true
+    catalog-db:
+        internal: true
+    # reports-db:
+    #     internal: true
+
+volumes:
+    rabbitmq-data:
+    profile-data:
+    catalog-data:
+    # reports-data:

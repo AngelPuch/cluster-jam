@@ -5,7 +5,7 @@ on:
         branches: [main]
         paths:
             - "services/profileService/**"
-            - "infra/profile/**"
+            - "infra/postgres/001-bootstrap-profile.sql"
             - "contracts/openapi/profile/**"
             - "contracts/events/identity.user.registered.v1.schema.json"
             - ".github/workflows/profile-ci.yml"
@@ -13,7 +13,7 @@ on:
         branches: [main]
         paths:
             - "services/profileService/**"
-            - "infra/profile/**"
+            - "infra/postgres/001-bootstrap-profile.sql"
             - "contracts/openapi/profile/**"
             - "contracts/events/identity.user.registered.v1.schema.json"
             - ".github/workflows/profile-ci.yml"

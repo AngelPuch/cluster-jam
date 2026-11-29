@@ -93,7 +93,9 @@ def main() -> int:
     try:
         settings = Settings()
         tls = load_tls(
-            settings.grpc_tls_certificate_file, settings.grpc_tls_key_file
+            settings.grpc_tls_certificate_file,
+            settings.grpc_tls_key_file,
+            settings.grpc_tls_ca_file,
         )
     except (ValidationError, TlsConfigurationError) as error:
         configure_logging(environment="unknown", log_level="ERROR")

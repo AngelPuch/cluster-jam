@@ -1,0 +1,38 @@
+# Plantilla de Vagrantfile para VM A (Gateway/Identidad/Catalogo) o VM B (Comercio/Pagos/Personalizacion).
+# Copiar a la raiz del repo SOLO en las maquinas fisicas donde se levantara cada VM:
+#   cp infra/vagrant/Vagrantfile.example Vagrantfile
+# El archivo Vagrantfile esta en .gitignore para no publicar IPs ni ajustes locales en GitHub.
+
+VM_NAME = "cluster-jam-vm-a"    # Cambiar a "cluster-jam-vm-b" en la segunda computadora
+
+# Perfiles recomendados de recursos segun la RAM del equipo fisico:
+# - Perfil por defecto (equipos de 16 GB RAM): 6144 MB y 4 vCPUs (absorbe picos de JVM + Pillow + 3 PG)
+# - Perfil minimo      (equipos de  8 GB RAM): 4096 MB y 2 vCPUs (usar HTTP_WORKERS=1 y -Xmx384m)
+# - Perfil amplio      (equipos de 24-32 GB) : 8192 MB y 4 vCPUs
+VM_MEMORY = 6144
+VM_CPUS   = 4
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/ubuntu-24.04"
+  config.vm.hostname = VM_NAME
+  config.vm.boot_timeout = 600
+
+  # Red puente en la LAN escolar/domestica para que VM A y VM B se alcancen por IP real.
+  # Por defecto usa DHCP; si necesitas IP fija, cambia por:
+  #   config.vm.network "public_network", ip: "192.168.1.77"
+  config.vm.network "public_network"
+
+  # Deshabilitamos /vagrant para evitar conflictos de permisos chmod 600 y CRLF en Windows (vboxsf).
+  # Dentro de la VM se clona el repositorio directamente en ~/cluster-jam.
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  config.vm.provider "virtualbox" do |vb|
+    vb.name   = VM_NAME
+    vb.memory = VM_MEMORY
+    vb.cpus   = VM_CPUS
+  end
+
+  config.vm.provision "shell",
+    path: "infra/vagrant/script-provision.sh",
+    privileged: true
+end
