@@ -1,0 +1,139 @@
+name: Orders CI
+
+# Listo para auto-activarse cuando se cree services/ordersService/.
+# Una vez creado el servicio, descomenta las rutas de infra/ y contracts/ abajo.
+on:
+    pull_request:
+        branches: [main]
+        paths:
+            - "services/ordersService/**"
+            # - "infra/orders/**"
+            # - "contracts/openapi/orders/**"
+            # - "contracts/events/**"
+            # - "contracts/proto/personalization/**"
+            # - ".github/workflows/orders-ci.yml"
+    push:
+        branches: [main]
+        paths:
+            - "services/ordersService/**"
+            # - "infra/orders/**"
+            # - "contracts/openapi/orders/**"
+            # - "contracts/events/**"
+            # - "contracts/proto/personalization/**"
+            # - ".github/workflows/orders-ci.yml"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: orders-${{ github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+    ci:
+        name: Build, static analysis and tests
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        outputs:
+            ready: ${{ steps.scaffold.outputs.exists }}
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+              with:
+                  persist-credentials: false
+
+            - name: Check service scaffold
+              id: scaffold
+              run: |
+                  if [ -f "services/ordersService/pom.xml" ]; then
+                      echo "exists=true" >> "${GITHUB_OUTPUT}"
+                  else
+                      echo "::notice::services/ordersService/pom.xml no existe todavia; se omite Orders CI."
+                      echo "exists=false" >> "${GITHUB_OUTPUT}"
+                  fi
+
+            - name: Set up JDK 21
+              if: steps.scaffold.outputs.exists == 'true'
+              uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: "21"
+                  cache: maven
+                  cache-dependency-path: services/ordersService/pom.xml
+
+            - name: Ensure Maven Wrapper is executable
+              if: steps.scaffold.outputs.exists == 'true'
+              working-directory: services/ordersService
+              run: chmod +x mvnw
+
+            - name: Compile application and test sources
+              if: steps.scaffold.outputs.exists == 'true'
+              working-directory: services/ordersService
+              run: ./mvnw -B test-compile
+
+            - name: Run static analysis and style checks (Checkstyle)
+              if: steps.scaffold.outputs.exists == 'true'
+              working-directory: services/ordersService
+              run: ./mvnw -B checkstyle:check
+
+            - name: Run automated tests
+              if: steps.scaffold.outputs.exists == 'true'
+              working-directory: services/ordersService
+              run: ./mvnw -B verify
+
+    docker:
+        name: Build and push Docker image
+        needs: ci
+        if: needs.ci.outputs.ready == 'true'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+              with:
+                  persist-credentials: false
+
+            - name: Prepare image metadata
+              id: meta
+              env:
+                  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+              run: |
+                  if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+                      if [ -z "${DOCKERHUB_USERNAME}" ]; then
+                          echo "::error::Missing required secret DOCKERHUB_USERNAME for push to main."
+                          exit 1
+                      fi
+                      echo "push=true" >> "${GITHUB_OUTPUT}"
+                      {
+                          echo "tags<<EOF"
+                          echo "${DOCKERHUB_USERNAME}/cluster-jam-orders:${GITHUB_SHA}"
+                          echo "${DOCKERHUB_USERNAME}/cluster-jam-orders:latest"
+                          echo "EOF"
+                      } >> "${GITHUB_OUTPUT}"
+                  else
+                      echo "push=false" >> "${GITHUB_OUTPUT}"
+                      echo "tags=cluster-jam-orders:ci-${GITHUB_RUN_ID}" >> "${GITHUB_OUTPUT}"
+                  fi
+
+            - name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@v3
+
+            - name: Log in to Docker Hub
+              if: steps.meta.outputs.push == 'true'
+              uses: docker/login-action@v3
+              with:
+                  username: ${{ secrets.DOCKERHUB_USERNAME }}
+                  password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+            - name: Build and push image
+              uses: docker/build-push-action@v6
+              with:
+                  context: services/ordersService
+                  file: services/ordersService/Dockerfile
+                  push: ${{ steps.meta.outputs.push == 'true' }}
+                  tags: ${{ steps.meta.outputs.tags }}
+                  build-args: |
+                      VCS_REF=${{ github.sha }}
+                  cache-from: type=gha,scope=orders
+                  cache-to: type=gha,mode=max,scope=orders

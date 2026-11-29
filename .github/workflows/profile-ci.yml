@@ -2,87 +2,126 @@ name: Profile CI
 
 on:
     pull_request:
+        branches: [main]
         paths:
             - "services/profileService/**"
-            - "services/authService/**"
             - "infra/profile/**"
-            - "infra/shared/**"
-            - "infra/deploy/**"
             - "contracts/openapi/profile/**"
-            - "contracts/events/**"
+            - "contracts/events/identity.user.registered.v1.schema.json"
             - ".github/workflows/profile-ci.yml"
-            - ".editorconfig"
-            - ".gitattributes"
     push:
         branches: [main]
         paths:
             - "services/profileService/**"
-            - "services/authService/**"
             - "infra/profile/**"
-            - "infra/shared/**"
-            - "infra/deploy/**"
             - "contracts/openapi/profile/**"
-            - "contracts/events/**"
+            - "contracts/events/identity.user.registered.v1.schema.json"
             - ".github/workflows/profile-ci.yml"
-            - ".editorconfig"
-            - ".gitattributes"
     workflow_dispatch:
-        inputs:
-            extended_checks:
-                description: "Also build the image and verify the complete TLS stack"
-                type: boolean
-                default: false
 
 permissions:
     contents: read
 
 concurrency:
-    group: profile-${{ github.workflow }}-${{ github.ref }}
-    cancel-in-progress: true
+    group: profile-${{ github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-    profile:
-        name: Profile quality and registration
+    ci:
+        name: Build, static analysis and tests
         runs-on: ubuntu-24.04
-        timeout-minutes: 20
+        timeout-minutes: 10
+        defaults:
+            run:
+                working-directory: services/profileService
         steps:
             - name: Check out repository
               uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
               with:
                   persist-credentials: false
-            - name: Set up Node
+
+            - name: Set up Node.js
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
               with:
                   node-version: "24"
                   cache: npm
-                  cache-dependency-path: |
-                      services/profileService/package-lock.json
-                      services/authService/package-lock.json
-            - name: Set up Python
-              uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-              with:
-                  python-version: "3.14"
+                  cache-dependency-path: services/profileService/package-lock.json
+
             - name: Install locked dependencies
-              run: |
-                  npm --prefix services/profileService ci --ignore-scripts --no-audit --no-fund
-                  npm --prefix services/authService ci --ignore-scripts --no-audit --no-fund
-                  python -m pip install ruff==0.17.2
-            - name: Check types, lint and formatting
-              working-directory: services/profileService
-              run: |
-                  npm run typecheck
-                  npm run lint
-                  npm run format:check
-                  npx --no-install prettier --config .prettierrc --check ../../infra/profile/check_registration.cjs
-                  python -m ruff check ../../infra/profile
-                  python -m ruff format --check ../../infra/profile
-            - name: Verify one real signup and build both services
-              run: python infra/profile/verify_registration.py
-            - name: Check versioned OpenAPI without rebuilding
-              working-directory: services/profileService
+              run: npm ci --ignore-scripts --no-audit --no-fund
+
+            - name: Build application
+              run: npm run build
+
+            - name: Check TypeScript types
+              run: npm run typecheck
+
+            - name: Check code formatting
+              run: npm run format:check
+
+            - name: Run static analysis (ESLint)
+              run: npm run lint
+
+            - name: Run unit tests
+              run: npm test -- --runInBand
+
+            - name: Run e2e tests
+              run: npm run test:e2e -- --runInBand
+
+            - name: Verify OpenAPI contract
               run: node dist/commands/profile-openapi.command.js --check
-            - name: Extended image and TLS stack verification (manual)
-              if: github.event_name == 'workflow_dispatch' && inputs.extended_checks
+
+    docker:
+        name: Build and push Docker image
+        needs: ci
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+              with:
+                  persist-credentials: false
+
+            - name: Prepare image metadata
+              id: meta
+              env:
+                  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
               run: |
-                  docker build -f services/profileService/Dockerfile -t cluster-jam/profile:ci .
-                  python infra/profile/verify_stack.py --image cluster-jam/profile:ci
+                  if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+                      if [ -z "${DOCKERHUB_USERNAME}" ]; then
+                          echo "::error::Missing required secret DOCKERHUB_USERNAME for push to main."
+                          exit 1
+                      fi
+                      echo "push=true" >> "${GITHUB_OUTPUT}"
+                      {
+                          echo "tags<<EOF"
+                          echo "${DOCKERHUB_USERNAME}/cluster-jam-profile:${GITHUB_SHA}"
+                          echo "${DOCKERHUB_USERNAME}/cluster-jam-profile:latest"
+                          echo "EOF"
+                      } >> "${GITHUB_OUTPUT}"
+                  else
+                      echo "push=false" >> "${GITHUB_OUTPUT}"
+                      echo "tags=cluster-jam-profile:ci-${GITHUB_RUN_ID}" >> "${GITHUB_OUTPUT}"
+                  fi
+
+            - name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@v3
+
+            - name: Log in to Docker Hub
+              if: steps.meta.outputs.push == 'true'
+              uses: docker/login-action@v3
+              with:
+                  username: ${{ secrets.DOCKERHUB_USERNAME }}
+                  password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+            - name: Build and push image
+              uses: docker/build-push-action@v6
+              with:
+                  context: .
+                  file: services/profileService/Dockerfile
+                  push: ${{ steps.meta.outputs.push == 'true' }}
+                  tags: ${{ steps.meta.outputs.tags }}
+                  build-args: |
+                      VCS_REF=${{ github.sha }}
+                  cache-from: type=gha,scope=profile
+                  cache-to: type=gha,mode=max,scope=profile
