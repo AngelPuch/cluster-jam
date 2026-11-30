@@ -42,7 +42,9 @@ class CatalogOpenApiContractTest {
         assertTrue(json.at("/components/schemas/ProblemDetails").isObject());
 
         assertEquals("bearer", json.at("/components/securitySchemes/supabaseBearer/scheme").stringValue());
-        assertEquals("bearer", json.at("/components/securitySchemes/serviceBearer/scheme").stringValue());
+        assertEquals("apiKey", json.at("/components/securitySchemes/internalApiKey/type").stringValue());
+        assertEquals("header", json.at("/components/securitySchemes/internalApiKey/in").stringValue());
+        assertEquals("X-Api-Key", json.at("/components/securitySchemes/internalApiKey/name").stringValue());
         assertTrue(json.at("/paths/~1health~1live/get/security").isMissingNode());
 
         String generated = response.body().replace("\r\n", "\n").stripTrailing() + "\n";

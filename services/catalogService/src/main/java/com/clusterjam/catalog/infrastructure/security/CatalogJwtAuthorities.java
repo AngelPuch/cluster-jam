@@ -1,10 +1,8 @@
 package com.clusterjam.catalog.infrastructure.security;
 
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import com.clusterjam.catalog.application.security.CatalogAuthority;
 import org.springframework.security.core.GrantedAuthority;
@@ -26,21 +24,5 @@ public final class CatalogJwtAuthorities {
             };
         }
         return List.of();
-    }
-
-    public static Collection<GrantedAuthority> service(Jwt jwt) {
-        Set<String> allowed = switch (jwt.getSubject()) {
-            case "orders" -> Set.of(CatalogAuthority.READ, CatalogAuthority.RESERVE);
-            case "personalization" -> Set.of(CatalogAuthority.COMPATIBILITY);
-            default -> Set.of();
-        };
-        if (!(jwt.getClaims().get("scope") instanceof String scopes)) {
-            return List.of();
-        }
-        return Arrays.stream(scopes.split(" "))
-            .filter(allowed::contains)
-            .distinct()
-            .map(scope -> (GrantedAuthority) new SimpleGrantedAuthority(scope))
-            .toList();
     }
 }

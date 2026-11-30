@@ -175,16 +175,13 @@ public class CatalogReadJpaStore implements CatalogReadStore {
     }
 
     @Override
-    public Optional<Compatibility> compatibility(UUID variantId, boolean commerce) {
+    public Optional<Compatibility> compatibility(UUID variantId) {
         var query = entities.createQuery(
             "select v, p, i.physical - i.reserved " + VARIANTS + " where v.id = :id", Object[].class);
         return query.setParameter("id", variantId).getResultStream().findFirst().map(row -> {
             var variant = ((CatalogVariantEntity) row[0]).toVariant();
             Product product = ((CatalogProductEntity) row[1]).toProduct();
-            Commerce quote = null;
-            if (commerce) {
-                quote = new Commerce(variant.basePriceCents(), "MXN", ((Number) row[2]).intValue());
-            }
+            Commerce quote = new Commerce(variant.basePriceCents(), "MXN", ((Number) row[2]).intValue());
             return new Compatibility(variant.id(), product.id(), variant.sizeId(), variant.colorId(),
                 product.status(), variant.status(),
                 product.status() == Status.PUBLISHED && variant.status() == Status.PUBLISHED, quote);

@@ -4,7 +4,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.text.ParseException;
 import java.time.Duration;
-import java.time.Instant;
 
 import com.clusterjam.catalog.infrastructure.config.CatalogProperties;
 import com.clusterjam.catalog.infrastructure.config.CatalogSecurityProperties;
@@ -34,7 +33,6 @@ import org.springframework.web.client.RestTemplate;
 public class CatalogJwtConfiguration {
 
     private static final Duration CLOCK_SKEW = Duration.ofSeconds(10);
-    private static final Duration SERVICE_TOKEN_TTL = Duration.ofMinutes(5);
     private static final OAuth2Error INVALID_CLAIMS = new OAuth2Error("invalid_token");
     private static final String UUID_PATTERN =
         "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
@@ -47,23 +45,8 @@ public class CatalogJwtConfiguration {
             }
             return disabledDecoder();
         }
-        String issuer = trustedUri(settings.supabaseUrl(), properties, true, "SUPABASE_URL") + "/auth/v1";
+        String issuer = trustedOrigin(settings.supabaseUrl(), properties, "SUPABASE_URL") + "/auth/v1";
         return decoder(issuer, "authenticated", this::humanClaims);
-    }
-
-    @Bean
-    JwtDecoder serviceJwtDecoder(CatalogSecurityProperties settings, CatalogProperties properties) {
-        if (settings.serviceJwtIssuer().isBlank()) {
-            return disabledDecoder();
-        }
-        String issuer = trustedUri(settings.serviceJwtIssuer(), properties, false, "SERVICE_JWT_ISSUER");
-        if (!settings.supabaseUrl().isBlank()) {
-            String humanIssuer = trustedUri(settings.supabaseUrl(), properties, true, "SUPABASE_URL") + "/auth/v1";
-            if (humanIssuer.equals(issuer)) {
-                throw new IllegalArgumentException("The service issuer must differ from Supabase.");
-            }
-        }
-        return decoder(issuer, "catalog-service", this::serviceClaims);
     }
 
     private JwtDecoder disabledDecoder() {
@@ -132,20 +115,11 @@ public class CatalogJwtConfiguration {
             && (anonymous == null || Boolean.FALSE.equals(anonymous)));
     }
 
-    private OAuth2TokenValidatorResult serviceClaims(Jwt jwt) {
-        Instant issued = jwt.getIssuedAt();
-        Instant expires = jwt.getExpiresAt();
-        return validate(jwt.getSubject() != null && jwt.getSubject().matches("[a-z][a-z0-9-]{0,39}")
-            && issued != null && expires != null && expires.isAfter(issued)
-            && !issued.isAfter(Instant.now().plus(CLOCK_SKEW))
-            && Duration.between(issued, expires).compareTo(SERVICE_TOKEN_TTL) <= 0);
-    }
-
     private OAuth2TokenValidatorResult validate(boolean accepted) {
         return accepted ? OAuth2TokenValidatorResult.success() : OAuth2TokenValidatorResult.failure(INVALID_CLAIMS);
     }
 
-    private String trustedUri(String value, CatalogProperties properties, boolean originOnly, String name) {
+    private String trustedOrigin(String value, CatalogProperties properties, String name) {
         try {
             URI uri = URI.create(value);
             String scheme = uri.getScheme();
@@ -155,8 +129,7 @@ public class CatalogJwtConfiguration {
             boolean allowedScheme = "https".equals(scheme) || ("http".equals(scheme) && loopback
                 && isLocal(properties));
             String path = uri.getRawPath();
-            boolean allowedPath = originOnly ? path != null && (path.isEmpty() || path.equals("/"))
-                : path != null && path.matches("(/[A-Za-z0-9_-]+)*/?");
+            boolean allowedPath = path != null && (path.isEmpty() || path.equals("/"));
             if (allowedScheme && host != null && allowedPath && uri.getRawUserInfo() == null
                 && uri.getRawQuery() == null && uri.getRawFragment() == null) {
                 return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;

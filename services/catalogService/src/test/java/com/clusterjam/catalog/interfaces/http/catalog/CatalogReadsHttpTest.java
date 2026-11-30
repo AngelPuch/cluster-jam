@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import com.clusterjam.catalog.application.photos.PhotoFailure;
 import com.clusterjam.catalog.application.photos.PhotoFailure.Reason;
 import com.clusterjam.catalog.application.ports.PhotoStorage;
+import com.clusterjam.catalog.interfaces.http.common.security.InternalApiKeyFilter;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -57,6 +58,7 @@ import tools.jackson.databind.json.JsonMapper;
 class CatalogReadsHttpTest {
 
     private static final Keys KEYS = new Keys();
+    private static final String INTERNAL_KEY = "test-catalog-reads-internal-key";
     private static final UUID PRODUCT = UUID.randomUUID();
     private static final UUID OTHER = UUID.randomUUID();
     private static final UUID DRAFT = UUID.randomUUID();
@@ -100,7 +102,7 @@ class CatalogReadsHttpTest {
     @DynamicPropertySource
     static void settings(DynamicPropertyRegistry values) {
         values.add("catalog.security.supabase-url", KEYS::origin);
-        values.add("catalog.security.service-jwt-issuer", () -> KEYS.origin() + "/machine");
+        values.add("catalog.security.internal-api-key", () -> INTERNAL_KEY);
         values.add("catalog.reads.cursor-key", () -> Base64.getEncoder().encodeToString(new byte[32]));
     }
 
@@ -172,7 +174,7 @@ class CatalogReadsHttpTest {
 
     @Test
     void readsOnlyPublishedRowsAndKeepsVariantFiltersTogether() throws Exception {
-        String user = token(false, "cliente", null);
+        String user = humanToken("cliente");
         String query = "/api/v1/products?name=" + TERM;
         assertEquals(401, get(query, null).statusCode());
         var filtered = body(get(query + "&sizeId=1&colorId=2&maxPriceCents=350", user), 200);
@@ -202,25 +204,25 @@ class CatalogReadsHttpTest {
     }
 
     @Test
-    void exposesRealCompatibilityWithSeparateHumanAndServicePermissions() throws Exception {
+    void exposesRealCompatibilityWithInternalApiKey() throws Exception {
         String path = "/api/v1/internal/variants/" + FIRST;
-        String personalization = token(true, "personalization", "catalog:compatibility");
-        var value = body(get(path, personalization), 200);
+        var value = body(getInternal(path, INTERNAL_KEY), 200);
         assertEquals(PRODUCT.toString(), value.get("productId").asString());
         assertEquals(1, value.get("sizeId").asInt());
         assertTrue(value.get("published").asBoolean());
-        assertTrue(value.get("commerce").isNull());
-        var order = body(get(path, token(true, "orders", "catalog:read")), 200);
-        assertEquals(5, order.get("commerce").get("availableQuantity").asInt());
-        assertFalse(body(get("/api/v1/internal/variants/" + RETIRED, personalization), 200)
+        assertEquals(100, value.get("commerce").get("basePriceCents").asLong());
+        assertEquals("MXN", value.get("commerce").get("currency").asString());
+        assertEquals(5, value.get("commerce").get("availableQuantity").asInt());
+        assertFalse(body(getInternal("/api/v1/internal/variants/" + RETIRED, INTERNAL_KEY), 200)
             .get("published").asBoolean());
 
         String sizes = "/api/v1/internal/products/" + PRODUCT + "/sizes/";
-        assertTrue(body(get(sizes + "1", personalization), 200).get("compatible").asBoolean());
-        assertFalse(body(get(sizes + "4", personalization), 200).get("compatible").asBoolean());
-        assertEquals(404, get(sizes + "32767", personalization).statusCode());
-        assertEquals(401, get(path, token(false, "administrador", null)).statusCode());
-        assertEquals(403, get(path, token(true, "orders", "catalog:reserve")).statusCode());
+        assertTrue(body(getInternal(sizes + "1", INTERNAL_KEY), 200).get("compatible").asBoolean());
+        assertFalse(body(getInternal(sizes + "4", INTERNAL_KEY), 200).get("compatible").asBoolean());
+        assertEquals(404, getInternal(sizes + "32767", INTERNAL_KEY).statusCode());
+        assertEquals(401, get(path, humanToken("administrador")).statusCode());
+        assertEquals(401, getInternal(path, null).statusCode());
+        assertEquals(401, getInternal(path, "wrong-api-key").statusCode());
     }
 
     private String base() {
@@ -232,6 +234,18 @@ class CatalogReadsHttpTest {
         if (token != null) {
             request.header("Authorization", "Bearer " + token);
         }
+        return send(request);
+    }
+
+    private HttpResponse<String> getInternal(String path, String apiKey) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(base() + path)).timeout(Duration.ofSeconds(15)).GET();
+        if (apiKey != null) {
+            request.header(InternalApiKeyFilter.HEADER, apiKey);
+        }
+        return send(request);
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
         var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         if (gatewayPort != 0) {
             assertEquals("local", response.headers().firstValue("X-Catalog-Gateway").orElseThrow());
@@ -244,17 +258,14 @@ class CatalogReadsHttpTest {
         return json.readTree(response.body());
     }
 
-    private String token(boolean service, String subject, String scope) throws Exception {
+    private String humanToken(String role) throws Exception {
         Instant now = Instant.now();
-        var claims = new JWTClaimsSet.Builder().issuer(KEYS.origin() + (service ? "/machine" : "/auth/v1"))
-            .audience(service ? "catalog-service" : "authenticated")
-            .subject(service ? subject : UUID.randomUUID().toString())
-            .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(180)));
-        if (service) {
-            claims.claim("scope", scope);
-        } else {
-            claims.claim("role", "authenticated").claim("app_metadata", Map.of("app_role", subject));
-        }
+        var claims = new JWTClaimsSet.Builder().issuer(KEYS.origin() + "/auth/v1")
+            .audience("authenticated")
+            .subject(UUID.randomUUID().toString())
+            .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(180)))
+            .claim("role", "authenticated")
+            .claim("app_metadata", Map.of("app_role", role));
         var signed = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("read-test").build(),
             claims.build());
         signed.sign(new RSASSASigner(KEYS.key));
@@ -271,15 +282,13 @@ class CatalogReadsHttpTest {
                 key = new RSAKeyGenerator(2048).keyID("read-test").generate();
                 server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
                 byte[] bytes = new JWKSet(key.toPublicJWK()).toString().getBytes(StandardCharsets.UTF_8);
-                for (String path : new String[]{"/auth/v1/.well-known/jwks.json", "/machine/.well-known/jwks.json"}) {
-                    server.createContext(path, exchange -> {
-                        try (exchange) {
-                            exchange.getResponseHeaders().set("Content-Type", "application/json");
-                            exchange.sendResponseHeaders(200, bytes.length);
-                            exchange.getResponseBody().write(bytes);
-                        }
-                    });
-                }
+                server.createContext("/auth/v1/.well-known/jwks.json", exchange -> {
+                    try (exchange) {
+                        exchange.getResponseHeaders().set("Content-Type", "application/json");
+                        exchange.sendResponseHeaders(200, bytes.length);
+                        exchange.getResponseBody().write(bytes);
+                    }
+                });
                 server.start();
             } catch (Exception failure) {
                 throw new IllegalStateException(failure);

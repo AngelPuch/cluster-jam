@@ -1147,7 +1147,7 @@
           }
         },
         "security" : [ {
-          "serviceBearer" : [ ]
+          "internalApiKey" : [ ]
         } ],
         "summary" : "Resolve a product-size association, including unpublished and retired references.",
         "tags" : [ "Catalog compatibility" ]
@@ -1188,9 +1188,9 @@
           }
         },
         "security" : [ {
-          "serviceBearer" : [ ]
+          "internalApiKey" : [ ]
         } ],
-        "summary" : "Resolve variant references and states. The catalog:read scope also receives price and stock.",
+        "summary" : "Resolve variant references, states, base price and available stock.",
         "tags" : [ "Catalog compatibility" ]
       }
     },
@@ -2197,11 +2197,11 @@
       }
     },
     "securitySchemes" : {
-      "serviceBearer" : {
-        "bearerFormat" : "JWT",
-        "description" : "Service token with catalog-service audience.",
-        "scheme" : "bearer",
-        "type" : "http"
+      "internalApiKey" : {
+        "description" : "Shared API key sent in X-Api-Key for internal service calls.",
+        "in" : "header",
+        "name" : "X-Api-Key",
+        "type" : "apiKey"
       },
       "supabaseBearer" : {
         "bearerFormat" : "JWT",

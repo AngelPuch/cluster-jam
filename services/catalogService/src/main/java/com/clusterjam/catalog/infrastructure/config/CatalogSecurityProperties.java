@@ -9,7 +9,7 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties("catalog.security")
 public record CatalogSecurityProperties(
     String supabaseUrl,
-    String serviceJwtIssuer,
+    String internalApiKey,
     @Min(1) @Max(10000) int writesPerMinute,
     @Min(1024) @Max(1048576) long maxJsonBytes
 ) {

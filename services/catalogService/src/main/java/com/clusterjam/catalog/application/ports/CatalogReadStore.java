@@ -27,7 +27,7 @@ public interface CatalogReadStore {
 
     Optional<Photo> publishedPhoto(Slot slot);
 
-    Optional<Compatibility> compatibility(UUID variantId, boolean commerce);
+    Optional<Compatibility> compatibility(UUID variantId);
 
     Optional<ProductSize> productSize(UUID productId, int sizeId);
 
