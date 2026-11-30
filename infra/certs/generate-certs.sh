@@ -90,12 +90,13 @@ generate_server_cert "nginx"    "nginx-gateway" "IP:${VM_A_IP},IP:127.0.0.1"
 generate_client_cert "nginx-client" "nginx-mtls-client"
 generate_server_cert "auth"     "auth"          "DNS:auth"
 generate_server_cert "profile"  "profile"       "DNS:profile"
-generate_server_cert "catalog"  "catalog"       "DNS:catalog"
+generate_server_cert "catalog"  "catalog"       "DNS:catalog,IP:${VM_A_IP}"
 generate_server_cert "rabbitmq" "rabbitmq"      "DNS:rabbitmq,IP:${VM_A_IP}"
 generate_server_cert "reports"  "reports"       "DNS:reports"
 
 echo "=== 3. Certificados de VM B (IP: ${VM_B_IP}) ==="
 generate_server_cert "personalization"      "personalization"      "IP:${VM_B_IP},DNS:personalization"
+generate_client_cert "personalization-client" "personalization-mtls-client"
 generate_server_cert "personalization-grpc" "personalization-grpc" "DNS:personalization-grpc,IP:${VM_B_IP}"
 generate_server_cert "payments"             "payments"             "IP:${VM_B_IP},DNS:payments"
 generate_server_cert "orders"               "orders"               "IP:${VM_B_IP},DNS:orders"
@@ -105,7 +106,7 @@ echo "=== 4. Verificando cadena de certificados ==="
 openssl verify -CAfile ca.crt \
   nginx.crt auth.crt profile.crt catalog.crt rabbitmq.crt reports.crt \
   personalization.crt personalization-grpc.crt payments.crt orders.crt
-openssl verify -purpose sslclient -CAfile ca.crt nginx-client.crt orders-client.crt
+openssl verify -purpose sslclient -CAfile ca.crt nginx-client.crt personalization-client.crt orders-client.crt
 
 cat <<EOF
 
@@ -114,6 +115,7 @@ Siguiente paso: copia SOLO ca.crt y los certificados de VM B hacia VM B (NUNCA c
 
   scp ${CERTS_DIR}/ca.crt \\
       ${CERTS_DIR}/personalization.crt ${CERTS_DIR}/personalization.key \\
+      ${CERTS_DIR}/personalization-client.crt ${CERTS_DIR}/personalization-client.key \\
       ${CERTS_DIR}/personalization-grpc.crt ${CERTS_DIR}/personalization-grpc.key \\
       ${CERTS_DIR}/payments.crt ${CERTS_DIR}/payments.key \\
       ${CERTS_DIR}/orders.crt ${CERTS_DIR}/orders.key \\

@@ -77,8 +77,8 @@ public class CatalogReadService {
             storage.sign(photo.bucket(), photo.thumbnail(), 60), expires);
     }
 
-    public Compatibility compatibility(UUID id, boolean commerce) {
-        return store.compatibility(id, commerce).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    public Compatibility compatibility(UUID id) {
+        return store.compatibility(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     public ProductSize productSize(UUID productId, int sizeId) {

@@ -89,7 +89,7 @@ catalog:
 
     security:
         supabase-url: "${SUPABASE_URL:}"
-        service-jwt-issuer: "${SERVICE_JWT_ISSUER:}"
+        internal-api-key: "${CATALOG_INTERNAL_API_KEY:}"
         writes-per-minute: "${CATALOG_WRITES_PER_MINUTE:30}"
         max-json-bytes: "${CATALOG_MAX_JSON_BYTES:65536}"
 

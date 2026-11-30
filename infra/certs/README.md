@@ -17,6 +17,6 @@ bash infra/certs/generate-certs.sh <IP_VM_A> <IP_VM_B>
   - `supabase-ca.crt`: descargar la CA pública de PostgreSQL desde *Supabase Dashboard → Database Settings → SSL Configuration* y guardarla manualmente en `infra/certs/supabase-ca.crt` para que `auth` valide la conexión a la outbox administrada.
 - **Se copian a VM B mediante `scp`** (y proteger la carpeta en VM B con `chmod 700 ~/cluster-jam/infra/certs`):
   - `ca.crt` (certificado público de la CA)
-  - `personalization.{crt,key}`, `personalization-grpc.{crt,key}`, `payments.{crt,key}` y futuros `orders.{crt,key}`, `orders-client.{crt,key}`.
+  - `personalization.{crt,key}`, `personalization-client.{crt,key}`, `personalization-grpc.{crt,key}`, `payments.{crt,key}` y futuros `orders.{crt,key}`, `orders-client.{crt,key}`.
 - **Se entrega a clientes (`Android Kotlin`, `Windows WPF`, `curl`, Postman):**
   - Únicamente `ca.crt` (nunca llaves privadas ni certificados de cliente).

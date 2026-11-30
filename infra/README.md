@@ -25,10 +25,11 @@ Clientes (Android Kotlin / Windows WPF / curl / Postman)
 |  - rabbitmq (:5671) -> AMQPS (TLS) para VM A y VM B               |
 |  - auth     (:8080) -> sin BD local (Supabase Auth/Outbox Cloud)  |
 |  - profile  (:8080) -> db-profile (:5432, red privada)            |
-|  - catalog  (:8080) -> db-catalogo (:5432, red privada, -Xmx512m) |
+|  - catalog  (8444 -> :8080, HTTPS + mTLS para /api/v1/internal)   |
+|             -> db-catalogo (:5432, red privada, -Xmx512m)         |
 |  - [futuro] reports (:8080) -> db-reports (:5432, red privada)    |
 +-------------------------------------------------------------------+
-        |  Tramo 2 LAN: HTTPS + mTLS (:8441, :8442, futuro :8443)
+        |  Tramo 2 LAN: HTTPS + mTLS (:8441, :8442, futuro :8443; VM B -> VM A :8444)
         |  Broker LAN:  AMQPS + TLS  (:5671 via extra_hosts rabbitmq)
         v
 +-------------------------------------------------------------------+
@@ -76,7 +77,7 @@ bash infra/certs/generate-certs.sh <IP_VM_A> <IP_VM_B>
 ### En VM A
 ```bash
 cp infra/node-a/.env.example infra/node-a/.env
-# Completar VM_B_IP, SUPABASE_*, contraseñas y CATALOG_CURSOR_KEY
+# Completar VM_B_IP, SUPABASE_*, contraseñas, CATALOG_CURSOR_KEY y CATALOG_INTERNAL_API_KEY
 cd ~/cluster-jam/infra/node-a
 docker compose pull
 docker compose up -d rabbitmq
@@ -127,4 +128,12 @@ curl -v --cacert infra/certs/ca.crt https://<IP_VM_B>:8442/health/live
 curl --cacert infra/certs/ca.crt \
   --cert infra/certs/nginx-client.crt --key infra/certs/nginx-client.key \
   https://<IP_VM_B>:8441/health/live
+
+# 6) Rutas internas de catalogo: bloqueadas en NGINX publico (:443 -> 404) y protegidas con mTLS + X-Api-Key en :8444
+curl -i --cacert infra/certs/ca.crt https://<IP_VM_A>/api/v1/internal/variants/00000000-0000-0000-0000-000000000001
+curl -v --cacert infra/certs/ca.crt https://<IP_VM_A>:8444/health/live
+curl -i --cacert infra/certs/ca.crt \
+  --cert infra/certs/personalization-client.crt --key infra/certs/personalization-client.key \
+  -H "X-Api-Key: <CATALOG_INTERNAL_API_KEY>" \
+  https://<IP_VM_A>:8444/api/v1/internal/variants/<VARIANT_ID>
 ```

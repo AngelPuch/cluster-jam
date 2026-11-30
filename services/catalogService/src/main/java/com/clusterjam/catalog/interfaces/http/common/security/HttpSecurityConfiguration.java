@@ -19,6 +19,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -28,6 +29,7 @@ public class HttpSecurityConfiguration {
 
     private final SecurityProblemHandlers problems;
     private final WriteQuotaFilter writeQuota;
+    private final InternalApiKeyFilter internalApiKey;
 
     public HttpSecurityConfiguration(
         SecurityProblemHandlers problems,
@@ -35,29 +37,21 @@ public class HttpSecurityConfiguration {
     ) {
         this.problems = problems;
         this.writeQuota = new WriteQuotaFilter(settings.writesPerMinute(), settings.maxJsonBytes(), problems);
+        this.internalApiKey = new InternalApiKeyFilter(settings.internalApiKey());
     }
 
     @Bean
     @Order(1)
-    SecurityFilterChain serviceApi(
-        HttpSecurity http,
-        @Qualifier("serviceJwtDecoder") JwtDecoder decoder
-    ) throws Exception {
-        var converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(CatalogJwtAuthorities::service);
-
+    SecurityFilterChain internalApi(HttpSecurity http) throws Exception {
         base(http);
         return http.securityMatcher(INTERNAL, INTERNAL + "/**")
             .authorizeHttpRequests(access -> access
                 .requestMatchers(HttpMethod.GET,
                     INTERNAL + "/variants/{variantId}",
                     INTERNAL + "/products/{productId}/sizes/{sizeId}")
-                .hasAnyAuthority(CatalogAuthority.READ, CatalogAuthority.COMPATIBILITY)
+                .hasAuthority(CatalogAuthority.INTERNAL)
                 .anyRequest().denyAll())
-            .oauth2ResourceServer(oauth -> oauth.authenticationEntryPoint(problems)
-                .withObjectPostProcessor(bearerFailures())
-                .jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(converter)))
-            .addFilterAfter(writeQuota, AuthorizationFilter.class)
+            .addFilterBefore(internalApiKey, AnonymousAuthenticationFilter.class)
             .build();
     }
 

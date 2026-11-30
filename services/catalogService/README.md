@@ -95,16 +95,16 @@ issuer and public JWKS URL. Use Auth's accessToken as a Bearer credential.
 Catalog supports Supabase's asymmetric ES256 and RS256 keys. Human roles
 come from app_metadata.app_role. Public health checks remain anonymous.
 
-Set SERVICE_JWT_ISSUER when a dedicated service issuer is available.
-It must publish public keys at its /.well-known/jwks.json. Internal requests
-require audience catalog-service and a permitted subject and scope. Orders
-uses catalog:read for internal reads. Reservation writes use AMQP. Personalization uses
-catalog:compatibility. The same subject can receive multiple allowed scopes.
-Catalog validates service credentials issued by that provider.
+Set CATALOG_INTERNAL_API_KEY to a shared secret for internal service reads under
+/api/v1/internal/**. Callers (such as Personalization and future Orders) send it
+in the X-Api-Key header over the internal Docker network (local) or over mTLS on
+port 8444 (two-VM deployment). Public NGINX gateways do not expose
+/api/v1/internal/**. Reservation writes use AMQP.
 
-In local development, an unset issuer leaves that credential type unavailable.
-Set SUPABASE_URL for staging and production. Docs are enabled locally with
-CATALOG_DOCS_ENABLED=true. Set CATALOG_WRITES_PER_MINUTE or
+When CATALOG_INTERNAL_API_KEY is unset or blank, internal routes reject all
+requests with 401. In local development, an unset SUPABASE_URL leaves human JWT
+authentication unavailable. Set SUPABASE_URL for staging and production. Docs are
+enabled locally with CATALOG_DOCS_ENABLED=true. Set CATALOG_WRITES_PER_MINUTE or
 CATALOG_MAX_JSON_BYTES to change the per-instance write quota or JSON limit.
 
 ## Manage products and variants
@@ -161,12 +161,13 @@ GET /api/v1/catalog/references returns the migration-maintained types,
 sizes and colors.
 
 Internal reads use /api/v1/internal/variants/{variantId} and
-/api/v1/internal/products/{productId}/sizes/{sizeId}. A known but retired
-reference returns its states with published/compatible=false. An unknown
-association returns 404. Personalization requires catalog:compatibility;
-Orders uses catalog:read and receives the commerce section with price and
-availableQuantity. Catálogo verifies the service issuer and catalog-service
-audience even when the request arrives through the gateway.
+/api/v1/internal/products/{productId}/sizes/{sizeId} authenticated with the
+X-Api-Key header (CATALOG_INTERNAL_API_KEY). A known but retired reference
+returns its states with published/compatible=false. An unknown association
+returns 404. /api/v1/internal/variants/{variantId} always includes the commerce
+section (basePriceCents, currency, availableQuantity), serving both
+Personalization compatibility checks and future Orders pre-saga pricing.
+Internal routes are not exposed through the public NGINX gateway.
 
 Apply V6 for the reference and inventory read permissions. The shared
 gateway routes to the clusterjam-catalog:8083 alias on its backend network.

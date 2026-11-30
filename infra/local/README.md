@@ -20,6 +20,8 @@ Pensado para probar flujos end-to-end reales (`auth` → RabbitMQ → `profile`,
 
 Los 5 microservicios (`auth`, `profile`, `catalog`, `personalization` + `personalization-worker`, `payments`) escuchan en su puerto interno estándar `:8080` detrás de `nginx` y ejecutan automáticamente sus migradores one-shot (`*-migrate`) al arrancar.
 
+> **Rutas internas de catálogo (`/api/v1/internal/**`):** no se exponen a través de `nginx` (`http://127.0.0.1:8000` devuelve `404`). Se consumen únicamente dentro de la red interna Docker (`http://catalog:8080/api/v1/internal/...`) enviando la cabecera `X-Api-Key` con el valor de `CATALOG_INTERNAL_API_KEY`.
+
 > **Nota sobre `personalization-grpc`:** el servidor gRPC exige certificados TLS en `grpc_tls.py` y hoy no tiene consumidor activo hasta integrar `orders`, por lo que se mantiene comentado en `compose.yaml`.
 
 ---

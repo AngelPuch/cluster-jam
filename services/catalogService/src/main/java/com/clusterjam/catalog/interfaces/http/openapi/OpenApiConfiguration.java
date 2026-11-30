@@ -3,6 +3,7 @@ package com.clusterjam.catalog.interfaces.http.openapi;
 import java.util.List;
 
 import com.clusterjam.catalog.interfaces.http.common.errors.dto.ProblemDetailsDto;
+import com.clusterjam.catalog.interfaces.http.common.security.InternalApiKeyFilter;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -23,13 +24,14 @@ import org.springframework.context.annotation.Configuration;
 public class OpenApiConfiguration {
 
     private static final String USER_BEARER = "supabaseBearer";
-    private static final String SERVICE_BEARER = "serviceBearer";
+    private static final String INTERNAL_API_KEY = "internalApiKey";
 
     @Bean
     OpenAPI catalogOpenApi() {
         Components components = new Components()
             .addSecuritySchemes(USER_BEARER, bearer("Supabase access token."))
-            .addSecuritySchemes(SERVICE_BEARER, bearer("Service token with catalog-service audience."))
+            .addSecuritySchemes(INTERNAL_API_KEY,
+                apiKey("Shared API key sent in X-Api-Key for internal service calls."))
             .addResponses("CatalogConflict", problem("Duplicate SKU or combination, or invalid state transition."))
             .addResponses("CatalogStaleRevision", problem("The validator does not match the current revision."))
             .addResponses("CatalogMissingRevision", problem("A current strong ETag is required in If-Match."));
@@ -48,7 +50,7 @@ public class OpenApiConfiguration {
     OpenApiCustomizer commonProblemResponse() {
         return api -> api.getPaths().forEach((route, path) -> path.readOperations().forEach(operation -> {
             if (route.startsWith("/api/v1/")) {
-                String scheme = route.startsWith("/api/v1/internal/") ? SERVICE_BEARER : USER_BEARER;
+                String scheme = route.startsWith("/api/v1/internal/") ? INTERNAL_API_KEY : USER_BEARER;
                 operation.addSecurityItem(new SecurityRequirement().addList(scheme));
             }
             operation.getResponses().putIfAbsent("default", problem("RFC 9457 Problem Details."));
@@ -66,6 +68,13 @@ public class OpenApiConfiguration {
         return new SecurityScheme().type(SecurityScheme.Type.HTTP)
             .scheme("bearer")
             .bearerFormat("JWT")
+            .description(description);
+    }
+
+    private SecurityScheme apiKey(String description) {
+        return new SecurityScheme().type(SecurityScheme.Type.APIKEY)
+            .in(SecurityScheme.In.HEADER)
+            .name(InternalApiKeyFilter.HEADER)
             .description(description);
     }
 }
