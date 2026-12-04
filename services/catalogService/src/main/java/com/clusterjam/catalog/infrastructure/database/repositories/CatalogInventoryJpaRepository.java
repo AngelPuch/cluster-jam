@@ -20,14 +20,15 @@ public interface CatalogInventoryJpaRepository extends JpaRepository<CatalogInve
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
         update CatalogInventoryEntity i
-        set i.physical = :physicalAfter, i.version = :nextVersion, i.updatedAt = CURRENT_TIMESTAMP
+        set i.physical = :physicalAfter, i.version = :nextVersion, i.updatedAt = :updatedAt
         where i.variantId = :variantId and i.version = :expectedVersion
         """)
     int adjustPhysicalStock(
         @Param("variantId") UUID variantId,
         @Param("physicalAfter") int physicalAfter,
         @Param("nextVersion") int nextVersion,
-        @Param("expectedVersion") int expectedVersion
+        @Param("expectedVersion") int expectedVersion,
+        @Param("updatedAt") Instant updatedAt
     );
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)

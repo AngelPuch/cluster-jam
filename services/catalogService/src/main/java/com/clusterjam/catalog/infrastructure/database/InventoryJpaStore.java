@@ -1,5 +1,6 @@
 package com.clusterjam.catalog.infrastructure.database;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import com.clusterjam.catalog.application.inventory.InventoryFailure;
@@ -65,7 +66,8 @@ public class InventoryJpaStore implements InventoryStore {
             throw new InventoryFailure(InventoryFailure.Reason.CONFLICT);
         }
         int nextVersion = before.version() + 1;
-        int updated = inventories.adjustPhysicalStock(input.variantId(), (int) after, nextVersion, before.version());
+        int updated = inventories.adjustPhysicalStock(
+            input.variantId(), (int) after, nextVersion, before.version(), Instant.now());
         if (updated != 1) {
             throw new InventoryFailure(InventoryFailure.Reason.CONFLICT);
         }
@@ -74,8 +76,8 @@ public class InventoryJpaStore implements InventoryStore {
             input.reason(), actor, before.physicalQuantity(), (int) after, before.reservedQuantity(), nextVersion);
         entities.persist(movement);
         entities.flush();
-        entities.refresh(movement);
-        return new Result(movement.toMovement(), false);
+        entities.detach(movement);
+        return new Result(movement(input.variantId(), movementId), false);
     }
 
     @Override
