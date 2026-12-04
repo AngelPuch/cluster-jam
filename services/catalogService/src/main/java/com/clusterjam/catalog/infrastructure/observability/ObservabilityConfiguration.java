@@ -8,6 +8,8 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class ObservabilityConfiguration {
 
+    private static final String TRACER_NAME = "catalog-service";
+
     @Bean(destroyMethod = "close")
     SdkTracerProvider tracerProvider() {
         return SdkTracerProvider.builder().build();
@@ -15,6 +17,6 @@ public class ObservabilityConfiguration {
 
     @Bean
     Tracer catalogTracer(SdkTracerProvider provider) {
-        return provider.get("catalog-service");
+        return provider.get(TRACER_NAME);
     }
 }

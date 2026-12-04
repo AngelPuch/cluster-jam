@@ -10,6 +10,7 @@ import com.clusterjam.catalog.application.photos.CatalogPhotos.Photo;
 import com.clusterjam.catalog.application.photos.CatalogPhotos.Side;
 import com.clusterjam.catalog.application.photos.CatalogPhotos.Slot;
 import com.clusterjam.catalog.application.ports.CatalogReadStore;
+import com.clusterjam.catalog.application.products.CatalogProducts;
 import com.clusterjam.catalog.application.products.CatalogProducts.Product;
 import com.clusterjam.catalog.application.products.CatalogProducts.Status;
 import com.clusterjam.catalog.application.reads.CatalogReadModels.Card;
@@ -76,7 +77,7 @@ public class CatalogReadJpaStore implements CatalogReadStore {
         return rows.stream().map(row -> {
             Product product = ((CatalogProductEntity) row[0]).toProduct();
             return new Card(product.id(), product.typeId(), product.name(), ((Number) row[1]).longValue(),
-                "MXN", ((Number) row[2]).longValue() > 0, covers.get(product.id()));
+                CatalogProducts.DEFAULT_CURRENCY, ((Number) row[2]).longValue() > 0, covers.get(product.id()));
         }).toList();
     }
 
@@ -97,16 +98,19 @@ public class CatalogReadJpaStore implements CatalogReadStore {
         }
         var rows = entities.createQuery("""
             select f from CatalogPhotoEntity f
-            where f.productId in :ids and f.side = 'FRENTE' and
+            where f.productId in :ids and f.side = :front and
             """ + PHOTO_VISIBLE + """
             and f.colorId = (
                 select min(g.colorId) from CatalogPhotoEntity g
-                where g.productId = f.productId and g.active = true and g.side = 'FRENTE'
+                where g.productId = f.productId and g.active = true and g.side = :front
                 and exists (select v.id from CatalogVariantEntity v
                     where v.productId = g.productId and v.colorId = g.colorId and v.status = :published)
             )
             """, CatalogPhotoEntity.class)
-            .setParameter("ids", ids).setParameter("published", Status.PUBLISHED).getResultList();
+            .setParameter("ids", ids)
+            .setParameter("front", CatalogPhotoEntity.DB_SIDE_FRONT)
+            .setParameter("published", Status.PUBLISHED)
+            .getResultList();
         Map<UUID, PhotoRef> result = new HashMap<>();
         for (var row : rows) {
             Photo photo = row.toPhoto();
@@ -139,7 +143,8 @@ public class CatalogReadJpaStore implements CatalogReadStore {
         return query.setMaxResults(limit).getResultList().stream().map(row -> {
             var variant = ((CatalogVariantEntity) row[0]).toVariant();
             return new Variant(variant.id(), variant.productId(), variant.sizeId(), variant.colorId(),
-                variant.sku(), variant.basePriceCents(), "MXN", ((Number) row[1]).intValue());
+                variant.sku(), variant.basePriceCents(), CatalogProducts.DEFAULT_CURRENCY,
+                ((Number) row[1]).intValue());
         }).toList();
     }
 
@@ -170,7 +175,8 @@ public class CatalogReadJpaStore implements CatalogReadStore {
             and f.side = :side and
             """ + PHOTO_VISIBLE, CatalogPhotoEntity.class)
             .setParameter("product", slot.productId()).setParameter("color", (short) slot.colorId())
-            .setParameter("side", slot.side() == Side.FRONT ? "FRENTE" : "ESPALDA")
+            .setParameter("side", slot.side() == Side.FRONT
+                ? CatalogPhotoEntity.DB_SIDE_FRONT : CatalogPhotoEntity.DB_SIDE_BACK)
             .setParameter("published", Status.PUBLISHED).getResultStream().findFirst().map(CatalogPhotoEntity::toPhoto);
     }
 
@@ -181,7 +187,8 @@ public class CatalogReadJpaStore implements CatalogReadStore {
         return query.setParameter("id", variantId).getResultStream().findFirst().map(row -> {
             var variant = ((CatalogVariantEntity) row[0]).toVariant();
             Product product = ((CatalogProductEntity) row[1]).toProduct();
-            Commerce quote = new Commerce(variant.basePriceCents(), "MXN", ((Number) row[2]).intValue());
+            Commerce quote = new Commerce(
+                variant.basePriceCents(), CatalogProducts.DEFAULT_CURRENCY, ((Number) row[2]).intValue());
             return new Compatibility(variant.id(), product.id(), variant.sizeId(), variant.colorId(),
                 product.status(), variant.status(),
                 product.status() == Status.PUBLISHED && variant.status() == Status.PUBLISHED, quote);

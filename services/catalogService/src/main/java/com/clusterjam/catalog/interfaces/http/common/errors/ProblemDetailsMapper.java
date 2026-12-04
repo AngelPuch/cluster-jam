@@ -21,6 +21,12 @@ import org.springframework.stereotype.Component;
 public class ProblemDetailsMapper {
 
     private static final Pattern SAFE_PATH = Pattern.compile("/[A-Za-z0-9/_.~-]{0,511}");
+    private static final URI FALLBACK_INSTANCE_URI = URI.create("/");
+    private static final String BEARER_CHALLENGE = "Bearer";
+    private static final String FALLBACK_TITLE = "HTTP error";
+    private static final String PROPERTY_CODE = "code";
+    private static final String PROPERTY_TRACE_ID = "traceId";
+    private static final String PROPERTY_ERRORS = "errors";
 
     public ResponseEntity<ProblemDetail> response(
         ProblemCode code,
@@ -47,15 +53,15 @@ public class ProblemDetailsMapper {
     ) {
         ProblemDetail body = ProblemDetail.forStatusAndDetail(status, code.detail());
         HttpStatus standardStatus = HttpStatus.resolve(status.value());
-        body.setTitle(standardStatus != null ? standardStatus.getReasonPhrase() : "HTTP error");
+        body.setTitle(standardStatus != null ? standardStatus.getReasonPhrase() : FALLBACK_TITLE);
         body.setInstance(instance(request));
-        body.setProperty("code", code.name());
+        body.setProperty(PROPERTY_CODE, code.name());
         String traceId = traceId(request);
         if (traceId != null) {
-            body.setProperty("traceId", traceId);
+            body.setProperty(PROPERTY_TRACE_ID, traceId);
         }
         if (!errors.isEmpty()) {
-            body.setProperty("errors", errors);
+            body.setProperty(PROPERTY_ERRORS, errors);
         }
 
         HttpHeaders headers = new HttpHeaders();
@@ -63,8 +69,9 @@ public class ProblemDetailsMapper {
         headers.remove(HttpHeaders.CONTENT_LENGTH);
         headers.setContentType(MediaType.APPLICATION_PROBLEM_JSON);
         headers.setCacheControl(CacheControl.noStore());
-        if (status.value() == 401 && !headers.containsHeader(HttpHeaders.WWW_AUTHENTICATE)) {
-            headers.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        if (status.value() == HttpStatus.UNAUTHORIZED.value()
+            && !headers.containsHeader(HttpHeaders.WWW_AUTHENTICATE)) {
+            headers.set(HttpHeaders.WWW_AUTHENTICATE, BEARER_CHALLENGE);
         }
         return ResponseEntity.status(status).headers(headers).body(body);
     }
@@ -75,7 +82,7 @@ public class ProblemDetailsMapper {
         if (path != null && !path.startsWith("//") && SAFE_PATH.matcher(path).matches()) {
             return URI.create(path);
         }
-        return URI.create("/");
+        return FALLBACK_INSTANCE_URI;
     }
 
     private String traceId(HttpServletRequest request) {

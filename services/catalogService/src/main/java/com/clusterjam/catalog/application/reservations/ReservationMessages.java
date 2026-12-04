@@ -14,6 +14,13 @@ import jakarta.validation.constraints.Size;
 
 public final class ReservationMessages {
 
+    public static final String COMMANDS_EXCHANGE = "catalog.commands";
+    public static final String COMMANDS_QUEUE = "catalog.commands.v1";
+    public static final String EVENTS_EXCHANGE = "catalog.events";
+    public static final long RESERVATION_TTL_SECONDS = 900L;
+    public static final long MAX_BASE_PRICE_CENTS = 10_000_000L;
+    public static final int MAX_RELEASE_REASON_LENGTH = 200;
+
     public static final String RESERVE = "cmd.catalog.reserve-stock.v1";
     public static final String CONFIRM = "cmd.catalog.confirm-reservation.v1";
     public static final String RELEASE = "cmd.catalog.release-reservation.v1";
@@ -83,14 +90,17 @@ public final class ReservationMessages {
     public record ReserveLine(
         @NotNull UUID variantId,
         @NotNull @Positive Integer quantity,
-        @NotNull @Positive @Max(10000000) Long expectedBasePriceCents
+        @NotNull @Positive @Max(MAX_BASE_PRICE_CENTS) Long expectedBasePriceCents
     ) {
     }
 
     public record ConfirmData(@NotNull UUID reservationId, @NotNull UUID paymentId) {
     }
 
-    public record ReleaseData(@NotNull UUID reservationId, @NotBlank @Size(max = 200) String reason) {
+    public record ReleaseData(
+        @NotNull UUID reservationId,
+        @NotBlank @Size(max = MAX_RELEASE_REASON_LENGTH) String reason
+    ) {
     }
 
     public record ConsumeData(@NotNull UUID reservationId) {

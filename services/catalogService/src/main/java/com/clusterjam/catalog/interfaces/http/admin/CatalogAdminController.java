@@ -46,6 +46,9 @@ public class CatalogAdminController {
     private static final String PRODUCTS = "/api/v1/admin/products/";
     private static final String IF_MATCH = "One strong ETag returned by this resource.";
     private static final String ETAG = "Strong validator for the returned representation.";
+    private static final String DEFAULT_PAGE_LIMIT = "20";
+    private static final int MIN_PAGE_LIMIT = 1;
+    private static final int MAX_PAGE_LIMIT = 100;
 
     private final CatalogProductService service;
 
@@ -56,7 +59,7 @@ public class CatalogAdminController {
     @GetMapping
     @Operation(summary = "List products for catalog administrators.")
     public ResponseEntity<PageView<ProductView>> products(
-        @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
+        @RequestParam(defaultValue = DEFAULT_PAGE_LIMIT) @Min(MIN_PAGE_LIMIT) @Max(MAX_PAGE_LIMIT) int limit,
         @RequestParam(required = false) UUID after
     ) {
         var page = service.products(after, limit);
@@ -117,7 +120,7 @@ public class CatalogAdminController {
     @Operation(summary = "List the variants of a product for catalog administrators.")
     public ResponseEntity<PageView<VariantView>> variants(
         @PathVariable UUID productId,
-        @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
+        @RequestParam(defaultValue = DEFAULT_PAGE_LIMIT) @Min(MIN_PAGE_LIMIT) @Max(MAX_PAGE_LIMIT) int limit,
         @RequestParam(required = false) UUID after
     ) {
         var page = service.variants(productId, after, limit);

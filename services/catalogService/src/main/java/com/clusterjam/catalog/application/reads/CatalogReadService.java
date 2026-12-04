@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import com.clusterjam.catalog.application.photos.CatalogPhotos;
 import com.clusterjam.catalog.application.photos.CatalogPhotos.Links;
 import com.clusterjam.catalog.application.photos.CatalogPhotos.Slot;
 import com.clusterjam.catalog.application.ports.CatalogReadCursors;
@@ -28,6 +29,9 @@ import tools.jackson.databind.json.JsonMapper;
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class CatalogReadService {
 
+    private static final String PRODUCTS_SCOPE_PREFIX = "products:";
+    private static final String VARIANTS_SCOPE_PREFIX = "variants:";
+
     private final CatalogReadStore store;
     private final CatalogReadCursors cursors;
     private final PhotoStorage storage;
@@ -46,7 +50,7 @@ public class CatalogReadService {
         if (filter.minPrice() != null && filter.maxPrice() != null && filter.minPrice() > filter.maxPrice()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
-        String scope = "products:" + limit + ":" + json.writeValueAsString(filter);
+        String scope = PRODUCTS_SCOPE_PREFIX + limit + ":" + json.writeValueAsString(filter);
         var rows = store.search(filter, cursors.decode(cursor, scope), limit + 1);
         if (rows.size() <= limit) {
             return new Page<>(rows, null);
@@ -57,7 +61,7 @@ public class CatalogReadService {
     public Detail detail(UUID productId, int limit, String cursor) {
         var product = store.publishedProduct(productId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        String scope = "variants:" + productId + ":" + limit;
+        String scope = VARIANTS_SCOPE_PREFIX + productId + ":" + limit;
         var rows = store.publishedVariants(productId, cursors.decode(cursor, scope), limit + 1);
         Page<Variant> page;
         if (rows.size() <= limit) {
@@ -72,9 +76,9 @@ public class CatalogReadService {
 
     public Links links(Slot slot) {
         var photo = store.publishedPhoto(slot).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        Instant expires = Instant.now().plusSeconds(60);
-        return new Links(storage.sign(photo.bucket(), photo.original(), 60),
-            storage.sign(photo.bucket(), photo.thumbnail(), 60), expires);
+        Instant expires = Instant.now().plusSeconds(CatalogPhotos.SIGNED_LINK_TTL_SECONDS);
+        return new Links(storage.sign(photo.bucket(), photo.original(), CatalogPhotos.SIGNED_LINK_TTL_SECONDS),
+            storage.sign(photo.bucket(), photo.thumbnail(), CatalogPhotos.SIGNED_LINK_TTL_SECONDS), expires);
     }
 
     public Compatibility compatibility(UUID id) {

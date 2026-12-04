@@ -2,6 +2,7 @@ package com.clusterjam.catalog.interfaces.http.common.observability;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -22,6 +23,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerMapping;
@@ -35,6 +37,18 @@ public class RequestTelemetryFilter extends OncePerRequestFilter {
     public static final String REQUEST_ID_HEADER = "X-Request-Id";
 
     private static final Logger LOG = LoggerFactory.getLogger(RequestTelemetryFilter.class);
+    private static final int MAX_TRACE_HEADER_LENGTH = 512;
+    private static final int CLIENT_ERROR_THRESHOLD = HttpStatus.BAD_REQUEST.value();
+    private static final int SERVER_ERROR_THRESHOLD = HttpStatus.INTERNAL_SERVER_ERROR.value();
+    private static final int SERVICE_UNAVAILABLE_STATUS = HttpStatus.SERVICE_UNAVAILABLE.value();
+    private static final Set<String> HEALTH_ROUTES = Set.of("/health/live", "/health/ready");
+    private static final String SPAN_NAME_DEFAULT = "HTTP request";
+    private static final String WILDCARD_ROUTE = "/**";
+    private static final String UNMATCHED_ROUTE = "unmatched";
+    private static final String OTHER_METHOD = "OTHER";
+    private static final String ERROR_TYPE_UNAVAILABLE = "ServiceUnavailable";
+    private static final String ERROR_TYPE_SERVER = "ServerError";
+
     private static final TextMapGetter<HttpServletRequest> TRACE_HEADERS = new TextMapGetter<>() {
         @Override
         public Iterable<String> keys(HttpServletRequest request) {
@@ -48,7 +62,7 @@ public class RequestTelemetryFilter extends OncePerRequestFilter {
                 return null;
             }
             String value = values.nextElement();
-            return !values.hasMoreElements() && value.length() <= 512 ? value : null;
+            return !values.hasMoreElements() && value.length() <= MAX_TRACE_HEADER_LENGTH ? value : null;
         }
     };
 
@@ -67,7 +81,7 @@ public class RequestTelemetryFilter extends OncePerRequestFilter {
         long start = System.nanoTime();
         String requestId = UUID.randomUUID().toString();
         Context parent = W3CTraceContextPropagator.getInstance().extract(Context.root(), request, TRACE_HEADERS);
-        Span span = tracer.spanBuilder("HTTP request").setSpanKind(SpanKind.SERVER).setParent(parent).startSpan();
+        Span span = tracer.spanBuilder(SPAN_NAME_DEFAULT).setSpanKind(SpanKind.SERVER).setParent(parent).startSpan();
         String traceId = span.getSpanContext().getTraceId();
         request.setAttribute(TRACE_ID_ATTRIBUTE, traceId);
         response.setHeader(TRACE_ID_HEADER, traceId);
@@ -79,7 +93,7 @@ public class RequestTelemetryFilter extends OncePerRequestFilter {
             failed = false;
         } finally {
             try {
-                int status = failed ? 500 : response.getStatus();
+                int status = failed ? SERVER_ERROR_THRESHOLD : response.getStatus();
                 complete(request, span, requestId, status, start);
             } finally {
                 span.end();
@@ -94,15 +108,16 @@ public class RequestTelemetryFilter extends OncePerRequestFilter {
         span.setAttribute("http.request.method", method);
         span.setAttribute("http.route", route);
         span.setAttribute("http.response.status_code", status);
-        if (status >= 500) {
+        if (status >= SERVER_ERROR_THRESHOLD) {
             span.setStatus(StatusCode.ERROR);
         }
-        if (status < 400 && ("/health/live".equals(route) || "/health/ready".equals(route))) {
+        if (status < CLIENT_ERROR_THRESHOLD && HEALTH_ROUTES.contains(route)) {
             return;
         }
 
-        LoggingEventBuilder entry = status >= 500 && status != 503 ? LOG.atError()
-            : status >= 400 ? LOG.atWarn() : LOG.atInfo();
+        LoggingEventBuilder entry = status >= SERVER_ERROR_THRESHOLD && status != SERVICE_UNAVAILABLE_STATUS
+            ? LOG.atError()
+            : status >= CLIENT_ERROR_THRESHOLD ? LOG.atWarn() : LOG.atInfo();
         entry.addKeyValue("event", "http.request.completed")
             .addKeyValue("trace_id", span.getSpanContext().getTraceId())
             .addKeyValue("span_id", span.getSpanContext().getSpanId())
@@ -111,24 +126,25 @@ public class RequestTelemetryFilter extends OncePerRequestFilter {
             .addKeyValue("http_route", route)
             .addKeyValue("status_code", status)
             .addKeyValue("duration_ms", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
-        if (status >= 500) {
-            entry.addKeyValue("error_type", status == 503 ? "ServiceUnavailable" : "ServerError");
+        if (status >= SERVER_ERROR_THRESHOLD) {
+            entry.addKeyValue("error_type",
+                status == SERVICE_UNAVAILABLE_STATUS ? ERROR_TYPE_UNAVAILABLE : ERROR_TYPE_SERVER);
         }
         entry.log("HTTP request completed");
     }
 
     private String routeTemplate(HttpServletRequest request) {
         Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
-        if (pattern instanceof String route && !"/**".equals(route)) {
+        if (pattern instanceof String route && !WILDCARD_ROUTE.equals(route)) {
             return route;
         }
-        return "unmatched";
+        return UNMATCHED_ROUTE;
     }
 
     private String safeMethod(String method) {
         return switch (method) {
             case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS" -> method;
-            default -> "OTHER";
+            default -> OTHER_METHOD;
         };
     }
 }

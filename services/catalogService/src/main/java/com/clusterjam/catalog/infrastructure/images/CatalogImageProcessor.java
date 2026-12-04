@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
 
+import com.clusterjam.catalog.application.photos.CatalogPhotos;
 import com.clusterjam.catalog.application.photos.CatalogPhotos.Pixels;
 import com.clusterjam.catalog.application.photos.PhotoFailure;
 import com.clusterjam.catalog.application.photos.PhotoFailure.Reason;
@@ -19,11 +20,19 @@ import org.springframework.stereotype.Component;
 @Component
 public class CatalogImageProcessor implements PhotoImages {
 
-    private static final byte[] PNG = {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    private static final byte[] JPEG_SIGNATURE = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+    private static final String FORMAT_PNG = "png";
+    private static final String FORMAT_JPEG = "jpeg";
+    private static final int FIRST_IMAGE_INDEX = 0;
+    private static final int MIN_IMAGE_DIMENSION = 1;
+    private static final int MAX_IMAGE_DIMENSION = 8192;
+    private static final long MAX_IMAGE_PIXELS = 16_000_000L;
+    private static final double THUMBNAIL_MAX_SIDE = 320.0;
 
     @Override
     public Pixels normalize(byte[] content) {
-        if (content.length > 10_000_000) {
+        if (content.length > CatalogPhotos.MAX_FILE_BYTES) {
             throw new PhotoFailure(Reason.TOO_LARGE);
         }
         try {
@@ -34,12 +43,7 @@ public class CatalogImageProcessor implements PhotoImages {
     }
 
     private Pixels decode(byte[] content) throws IOException {
-        boolean png = content.length >= 8 && Arrays.equals(PNG, Arrays.copyOf(content, 8));
-        boolean jpeg = content.length >= 3 && content[0] == (byte) 255
-            && content[1] == (byte) 216 && content[2] == (byte) 255;
-        if (!png && !jpeg) {
-            throw new PhotoFailure(Reason.INVALID_IMAGE);
-        }
+        String expectedFormat = detectFormat(content);
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(content))) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) {
@@ -48,27 +52,52 @@ public class CatalogImageProcessor implements PhotoImages {
             ImageReader reader = readers.next();
             try {
                 reader.setInput(input, true, true);
-                String format = reader.getFormatName();
-                if (!(png && format.equalsIgnoreCase("png") || jpeg && format.equalsIgnoreCase("jpeg"))) {
-                    throw new PhotoFailure(Reason.INVALID_IMAGE);
-                }
-                int width = reader.getWidth(0);
-                int height = reader.getHeight(0);
-                if (width < 1 || height < 1 || width > 8192 || height > 8192 || (long) width * height > 16_000_000) {
-                    throw new PhotoFailure(Reason.INVALID_IMAGE);
-                }
-                BufferedImage decoded = reader.read(0);
-                if (decoded == null) {
-                    throw new PhotoFailure(Reason.INVALID_IMAGE);
-                }
-                BufferedImage normalized = resize(decoded, width, height);
-                double scale = Math.min(1.0, 320.0 / Math.max(width, height));
-                BufferedImage thumbnail = resize(decoded, Math.max(1, (int) (width * scale)),
-                    Math.max(1, (int) (height * scale)));
-                return new Pixels(encode(normalized), encode(thumbnail));
+                return renderNormalizedPixels(reader, expectedFormat);
             } finally {
                 reader.dispose();
             }
+        }
+    }
+
+    private String detectFormat(byte[] content) {
+        if (matchesSignature(content, PNG_SIGNATURE)) {
+            return FORMAT_PNG;
+        }
+        if (matchesSignature(content, JPEG_SIGNATURE)) {
+            return FORMAT_JPEG;
+        }
+        throw new PhotoFailure(Reason.INVALID_IMAGE);
+    }
+
+    private boolean matchesSignature(byte[] content, byte[] signature) {
+        return content.length >= signature.length
+            && Arrays.equals(signature, Arrays.copyOf(content, signature.length));
+    }
+
+    private Pixels renderNormalizedPixels(ImageReader reader, String expectedFormat) throws IOException {
+        if (!expectedFormat.equalsIgnoreCase(reader.getFormatName())) {
+            throw new PhotoFailure(Reason.INVALID_IMAGE);
+        }
+        int width = reader.getWidth(FIRST_IMAGE_INDEX);
+        int height = reader.getHeight(FIRST_IMAGE_INDEX);
+        validateDimensions(width, height);
+        BufferedImage decoded = reader.read(FIRST_IMAGE_INDEX);
+        if (decoded == null) {
+            throw new PhotoFailure(Reason.INVALID_IMAGE);
+        }
+        BufferedImage normalized = resize(decoded, width, height);
+        double scale = Math.min(1.0, THUMBNAIL_MAX_SIDE / Math.max(width, height));
+        BufferedImage thumbnail = resize(decoded,
+            Math.max(MIN_IMAGE_DIMENSION, (int) (width * scale)),
+            Math.max(MIN_IMAGE_DIMENSION, (int) (height * scale)));
+        return new Pixels(encode(normalized), encode(thumbnail));
+    }
+
+    private void validateDimensions(int width, int height) {
+        if (width < MIN_IMAGE_DIMENSION || height < MIN_IMAGE_DIMENSION
+            || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION
+            || (long) width * height > MAX_IMAGE_PIXELS) {
+            throw new PhotoFailure(Reason.INVALID_IMAGE);
         }
     }
 
@@ -86,8 +115,8 @@ public class CatalogImageProcessor implements PhotoImages {
 
     private byte[] encode(BufferedImage image) throws IOException {
         var output = new LimitedOutput();
-        ImageIO.write(image, "png", output);
-        if (output.size() > 10_000_000) {
+        ImageIO.write(image, FORMAT_PNG, output);
+        if (output.size() > CatalogPhotos.MAX_FILE_BYTES) {
             throw new PhotoFailure(Reason.TOO_LARGE);
         }
         return output.toByteArray();
@@ -97,7 +126,7 @@ public class CatalogImageProcessor implements PhotoImages {
 
         @Override
         public synchronized void write(byte[] bytes, int offset, int length) {
-            if ((long) count + length > 10_000_000) {
+            if ((long) count + length > CatalogPhotos.MAX_FILE_BYTES) {
                 throw new PhotoFailure(Reason.TOO_LARGE);
             }
             super.write(bytes, offset, length);
@@ -105,7 +134,7 @@ public class CatalogImageProcessor implements PhotoImages {
 
         @Override
         public synchronized void write(int value) {
-            if (count >= 10_000_000) {
+            if (count >= CatalogPhotos.MAX_FILE_BYTES) {
                 throw new PhotoFailure(Reason.TOO_LARGE);
             }
             super.write(value);

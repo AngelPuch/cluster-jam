@@ -21,6 +21,8 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Catalog compatibility")
 public class CatalogCompatibilityController {
 
+    private static final int MAX_REFERENCE_ID = Short.MAX_VALUE;
+
     private final CatalogReadService service;
 
     public CatalogCompatibilityController(CatalogReadService service) {
@@ -37,7 +39,7 @@ public class CatalogCompatibilityController {
     @GetMapping("/products/{productId}/sizes/{sizeId}")
     @Operation(summary = "Resolve a product-size association, including unpublished and retired references.")
     public ResponseEntity<ProductSize> productSize(
-        @PathVariable UUID productId, @PathVariable @Min(1) @Max(32767) int sizeId
+        @PathVariable UUID productId, @PathVariable @Min(1) @Max(MAX_REFERENCE_ID) int sizeId
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.productSize(productId, sizeId));
     }

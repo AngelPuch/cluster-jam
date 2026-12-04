@@ -15,6 +15,8 @@ import jakarta.persistence.Version;
 @MappedSuperclass
 abstract class CatalogVersionedEntity {
 
+    private static final long MIN_TIMESTAMP_INCREMENT_NANOS = 1_000L;
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     protected UUID id;
@@ -33,6 +35,7 @@ abstract class CatalogVersionedEntity {
     protected void markEdited(Status nextStatus) {
         status = nextStatus;
         Instant now = Instant.now();
-        updatedAt = updatedAt == null || now.isAfter(updatedAt) ? now : updatedAt.plusNanos(1_000);
+        updatedAt = updatedAt == null || now.isAfter(updatedAt)
+            ? now : updatedAt.plusNanos(MIN_TIMESTAMP_INCREMENT_NANOS);
     }
 }

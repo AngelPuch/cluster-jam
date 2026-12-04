@@ -20,6 +20,10 @@ import org.hibernate.type.SqlTypes;
 @Table(schema = "app", name = "auditoria_local")
 public class CatalogAuditEntity {
 
+    private static final String RESOURCE_PHOTO = "PHOTO";
+    private static final String ACTION_CREATE = "CREATE";
+    private static final String ACTION_UPDATE = "UPDATE";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
@@ -46,14 +50,14 @@ public class CatalogAuditEntity {
     public CatalogAuditEntity(UUID actor, UUID photoId, String action, int version, boolean active) {
         this.actor = actor;
         this.action = action;
-        resource = "PHOTO";
+        resource = RESOURCE_PHOTO;
         resourceId = photoId;
         details = Map.of("version", version, "active", active);
     }
 
     public CatalogAuditEntity(Change change) {
         actor = change.actor();
-        action = change.previousStatus() == null ? "CREATE" : "UPDATE";
+        action = change.previousStatus() == null ? ACTION_CREATE : ACTION_UPDATE;
         resource = change.resource().name();
         resourceId = change.resourceId();
 

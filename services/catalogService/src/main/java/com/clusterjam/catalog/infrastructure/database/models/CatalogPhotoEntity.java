@@ -20,6 +20,9 @@ import org.hibernate.annotations.DynamicUpdate;
 @Table(schema = "app", name = "foto_producto")
 public class CatalogPhotoEntity {
 
+    public static final String DB_SIDE_FRONT = "FRENTE";
+    public static final String DB_SIDE_BACK = "ESPALDA";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
@@ -58,7 +61,7 @@ public class CatalogPhotoEntity {
     public CatalogPhotoEntity(Slot slot, Objects objects) {
         productId = slot.productId();
         colorId = (short) slot.colorId();
-        side = slot.side() == Side.FRONT ? "FRENTE" : "ESPALDA";
+        side = slot.side() == Side.FRONT ? DB_SIDE_FRONT : DB_SIDE_BACK;
         replace(objects);
     }
 
@@ -76,7 +79,7 @@ public class CatalogPhotoEntity {
     }
 
     public Photo toPhoto() {
-        Side face = side.equals("FRENTE") ? Side.FRONT : Side.BACK;
+        Side face = side.equals(DB_SIDE_FRONT) ? Side.FRONT : Side.BACK;
         return new Photo(id, new Slot(productId, colorId, face), bucket, original, thumbnail, active, version);
     }
 }
