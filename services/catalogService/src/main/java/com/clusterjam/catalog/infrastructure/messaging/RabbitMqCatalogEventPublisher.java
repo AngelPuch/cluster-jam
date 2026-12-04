@@ -19,6 +19,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class RabbitMqCatalogEventPublisher implements CatalogEventPublisher {
 
+    private static final long CONFIRM_TIMEOUT_SECONDS = 3L;
+
     private final RabbitTemplate rabbit;
 
     public RabbitMqCatalogEventPublisher(RabbitTemplate rabbit) {
@@ -38,20 +40,21 @@ public class RabbitMqCatalogEventPublisher implements CatalogEventPublisher {
         var correlation = new CorrelationData();
         try {
             rabbit.send(event.exchange(), event.type(), message, correlation);
-            var confirm = correlation.getFuture().get(3, TimeUnit.SECONDS);
+            var confirm = correlation.getFuture().get(CONFIRM_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             if (!confirm.ack()) {
-                throw new OutboxPublicationFailure(event.messageId(), "BROKER_NACK");
+                throw new OutboxPublicationFailure(event.messageId(), OutboxPublicationFailure.CODE_BROKER_NACK);
             }
             if (correlation.getReturned() != null) {
-                throw new OutboxPublicationFailure(event.messageId(), "EVENT_UNROUTABLE");
+                throw new OutboxPublicationFailure(event.messageId(), OutboxPublicationFailure.CODE_EVENT_UNROUTABLE);
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new OutboxPublicationFailure(event.messageId(), "PUBLICATION_INTERRUPTED");
+            throw new OutboxPublicationFailure(
+                event.messageId(), OutboxPublicationFailure.CODE_PUBLICATION_INTERRUPTED);
         } catch (TimeoutException | ExecutionException unavailable) {
-            throw new OutboxPublicationFailure(event.messageId(), "CONFIRM_UNAVAILABLE");
+            throw new OutboxPublicationFailure(event.messageId(), OutboxPublicationFailure.CODE_CONFIRM_UNAVAILABLE);
         } catch (AmqpException unavailable) {
-            throw new OutboxPublicationFailure(event.messageId(), "BROKER_UNAVAILABLE");
+            throw new OutboxPublicationFailure(event.messageId(), OutboxPublicationFailure.CODE_BROKER_UNAVAILABLE);
         }
     }
 }

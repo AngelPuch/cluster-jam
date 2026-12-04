@@ -29,6 +29,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class CatalogProductJpaStore implements CatalogProductStore {
 
+    private static final String SQLSTATE_FOREIGN_KEY_VIOLATION = "23503";
+    private static final String SQLSTATE_UNIQUE_VIOLATION = "23505";
+
     private final CatalogProductJpaRepository products;
     private final CatalogVariantJpaRepository variants;
     private final EntityManager entities;
@@ -110,8 +113,9 @@ public class CatalogProductJpaStore implements CatalogProductStore {
         } catch (DataIntegrityViolationException exception) {
             if (exception.getMostSpecificCause() instanceof SQLException cause) {
                 switch (cause.getSQLState()) {
-                    case "23503" -> throw new CatalogProductException(Reason.INVALID_REFERENCE);
-                    case "23505" -> throw new CatalogProductException(Reason.DUPLICATE);
+                    case SQLSTATE_FOREIGN_KEY_VIOLATION ->
+                        throw new CatalogProductException(Reason.INVALID_REFERENCE);
+                    case SQLSTATE_UNIQUE_VIOLATION -> throw new CatalogProductException(Reason.DUPLICATE);
                     default -> throw exception;
                 }
             }

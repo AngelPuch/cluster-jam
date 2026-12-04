@@ -56,11 +56,12 @@ The bootstrap script runs when the PostgreSQL volume is first initialized.
 From this module, migrations live in
 src/main/java/com/clusterjam/catalog/infrastructure/database/migrations.
 Flyway resolves that directory from the module's pom.xml and runs from the
-checkout before the application JAR is deployed. V1 creates the catalog
-tables and indexes. V2 seeds reference data. V3 adds the local admin audit
-and the initial write permissions. V4 grants Hibernate the insert columns
-it needs for generated identifiers and revision values. Use new versioned
-files for changes to deployed schemas.
+checkout before the application JAR is deployed. V1 creates the complete
+catalog, photo, audit, inventory and reservation schema with its indexes.
+V2 seeds reference data. V3 grants the runtime role app_catalogo its minimum
+required table and column privileges. Recreate disposable local volumes if
+upgrading from a previous un-consolidated schema history, and use new
+versioned files for changes to deployed schemas.
 
 Run Maven verify for the standard HTTP and contract checks. For the admin
 integration tests, set CATALOG_VERIFY_POSTGRES=true and load the database
@@ -76,7 +77,7 @@ To stop the local database and preserve its data:
     docker compose --env-file .env -f ../../infra/catalog/compose.yaml stop db-catalogo
 
 The API leaves its HTTP listener available while PostgreSQL is unavailable.
-Readiness checks versions 1 through 10 on each request and recovers when the
+Readiness checks versions 1 through 3 on each request and recovers when the
 database and history are accessible. Flyway validate verifies checksums.
 The application starts with Hibernate DDL generation disabled and checks
 database availability through readiness.
@@ -133,8 +134,8 @@ environment. Use a private catalog-only Supabase bucket limited to
 image signatures and dimensions, re-encodes PNG and generates a thumbnail.
 Inputs are limited to 8192 pixels per side and 16 million pixels in total.
 
-Apply V5 before starting this binary. Photo metadata, audit and cleanup
-tasks use PostgreSQL. A pending task is persisted before upload and is
+Apply V1 through V3 before starting this binary. Photo metadata, audit and
+cleanup tasks use PostgreSQL. A pending task is persisted before upload and is
 locked during the upload and the final reference change. Failed uploads
 are eligible for cleanup after one hour. Replaced or retired objects are
 eligible after five minutes. The worker checks active references before
@@ -169,7 +170,7 @@ section (basePriceCents, currency, availableQuantity), serving both
 Personalization compatibility checks and future Orders pre-saga pricing.
 Internal routes are not exposed through the public NGINX gateway.
 
-Apply V6 for the reference and inventory read permissions. The shared
+V3 grants the reference and inventory read permissions. The shared
 gateway routes to the clusterjam-catalog:8083 alias on its backend network.
 For direct local HTTP use 127.0.0.1:8083 and real user tokens from Auth.
 The local Nginx configuration and CatalogDevIdentity described in the
@@ -181,7 +182,7 @@ tests verify signed JWTs, database queries and cursor behavior.
 
 ## Inventory adjustments
 
-Apply V7 before starting this binary. Only human administrators may use
+Apply V1 through V3 before starting this binary. Only human administrators may use
 /api/v1/admin/variants/{variantId}/inventory. GET returns physicalQuantity,
 reservedQuantity, availableQuantity and version. Available is physical
 minus reserved, including for draft or retired variants.
@@ -208,11 +209,11 @@ inventory version, with limit 1..100 and afterVersion (initially 0). Follow
 nextAfterVersion when non-null. GET /movements/{movementId} scopes the
 lookup to the variant.
 
-InventoryService owns the transaction; InventoryJdbcStore uses the same
-DataSource and Spring transaction as JPA with parameterized PostgreSQL
-statements. INSERT ON CONFLICT serializes equal keys and SELECT FOR UPDATE
-serializes inventory writes. Stock, movement and key commit together; the
-deferred movement FK prevents committing an incomplete idempotency claim.
+InventoryService owns the transaction; InventoryJpaStore uses Spring Data JPA
+with pessimistic row locks and a targeted native INSERT ON CONFLICT statement
+to serialize equal idempotency keys without aborting the active PostgreSQL
+transaction. Stock, movement and key commit together; the deferred movement FK
+prevents committing an incomplete idempotency claim.
 app_catalogo can append and read movements/keys. Adjustments change physical
 stock and reservations change reserved stock, with the same inventory revision. It cannot edit or delete history.
 Lock or database unavailability returns 503; retry with the same key.
@@ -234,7 +235,7 @@ monorepo root. The standard verification detects drift against the snapshot.
 
 ## Reserve stock, complete its lifecycle and publish results (branches 9-11)
 
-Apply V8, V9 and V10 and provision the disposable broker with
+Apply V1 through V3 and provision the disposable broker with
 infra/ci/provision-catalog-broker.py. The process uses the catalog-consumer
 account; the local smoke test uses orders-test-publisher.
 Set CATALOG_MESSAGING_ENABLED=true only after provisioning and migration.
@@ -285,11 +286,11 @@ PostgreSQL wall clock. Confirmation keeps physical/reserved stock unchanged;
 production consumption removes both quantities once. Release and expiration
 remove only reserved stock. All inventory locks use variant order.
 
-V9 adds payment_id and ultimo_evento_id to real reservations. The payment
-reference is not a foreign key to another service. The last-event link lets a
-late confirmation or release retain the already recorded terminal evidence,
-without generating another event or fake success. Inbox and the last-event FK
-are checked in the same commit as the state/stock/outbox changes.
+app.reserva includes payment_id and ultimo_evento_id on real reservations. The
+payment reference is not a foreign key to another service. The last-event link
+lets a late confirmation or release retain the already recorded terminal
+evidence, without generating another event or fake success. Inbox and the
+last-event FK are checked in the same commit as the state/stock/outbox changes.
 
 Unknown/foreign reservations, contradictory payment identity and inadmissible
 production/release states are invalid operations. They roll back and are
@@ -307,8 +308,8 @@ confirms and consumes with repeated deliveries.
 
 ## Publish the catalog outbox (branch 11)
 
-Apply V10, provision RabbitMQ and set CATALOG_OUTBOX_PUBLISHER_ENABLED=true.
-This flag is independent of CATALOG_MESSAGING_ENABLED and defaults to false.
+Apply V1 through V3, provision RabbitMQ and set
+CATALOG_OUTBOX_PUBLISHER_ENABLED=true. This flag is independent of CATALOG_MESSAGING_ENABLED and defaults to false.
 The broker does not scan the database: CatalogOutboxWorker polls every five
 seconds and processes up to ten rows. Only one service instance/publisher is
 part of this project deployment.

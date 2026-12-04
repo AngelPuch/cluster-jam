@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import com.clusterjam.catalog.application.inventory.InventoryModels.Adjustment;
 import com.clusterjam.catalog.application.inventory.InventoryModels.Balance;
@@ -19,6 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class InventoryService {
 
+    private static final String HASH_ALGORITHM = "SHA-256";
+    private static final Pattern CONTROL_OR_FORMAT_CHARS = Pattern.compile("(?s).*[\\p{Cc}\\p{Cf}].*");
+
     private final InventoryStore store;
 
     public InventoryService(InventoryStore store) {
@@ -32,9 +36,10 @@ public class InventoryService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Result adjust(UUID actor, UUID key, UUID variantId, int delta, String reason) {
-        if (reason == null || reason.length() > 200 || reason.strip().isEmpty()
-            || reason.matches("(?s).*[\\p{Cc}\\p{Cf}].*")
-            || delta == 0 || delta < -1_000_000 || delta > 1_000_000) {
+        if (reason == null || reason.length() > InventoryModels.MAX_REASON_LENGTH || reason.strip().isEmpty()
+            || CONTROL_OR_FORMAT_CHARS.matcher(reason).matches()
+            || delta == 0 || delta < InventoryModels.MIN_ADJUSTMENT_DELTA
+            || delta > InventoryModels.MAX_ADJUSTMENT_DELTA) {
             throw new InventoryFailure(InventoryFailure.Reason.INVALID);
         }
         String normalized = reason.strip();
@@ -54,10 +59,11 @@ public class InventoryService {
 
     private String hash(String canonical) {
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8));
+            byte[] digest = MessageDigest.getInstance(HASH_ALGORITHM)
+                .digest(canonical.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException unavailable) {
-            throw new IllegalStateException("SHA-256 unavailable", unavailable);
+            throw new IllegalStateException(HASH_ALGORITHM + " unavailable", unavailable);
         }
     }
 }

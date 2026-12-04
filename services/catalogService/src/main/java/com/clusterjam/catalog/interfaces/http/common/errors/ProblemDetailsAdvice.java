@@ -2,6 +2,7 @@ package com.clusterjam.catalog.interfaces.http.common.errors;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import com.clusterjam.catalog.application.inventory.InventoryFailure;
 import com.clusterjam.catalog.application.products.CatalogProductException;
@@ -29,6 +30,9 @@ import tools.jackson.databind.exc.UnrecognizedPropertyException;
 
 @RestControllerAdvice
 public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
+
+    private static final int MAX_VALIDATION_ERRORS = 20;
+    private static final Pattern SAFE_FIELD_PATTERN = Pattern.compile("[A-Za-z][A-Za-z0-9_.]{0,79}");
 
     private final ProblemDetailsMapper mapper;
 
@@ -122,14 +126,14 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
     private List<String> fieldErrors(MethodArgumentNotValidException exception) {
         List<String> messages = new ArrayList<>();
         for (FieldError error : exception.getBindingResult().getFieldErrors()) {
-            if (error.getField().matches("[A-Za-z][A-Za-z0-9_.]{0,79}")) {
+            if (SAFE_FIELD_PATTERN.matcher(error.getField()).matches()) {
                 messages.add(error.getField() + ": invalid value");
             }
         }
         if (messages.isEmpty()) {
             return List.of("Invalid request fields.");
         }
-        return messages.stream().distinct().sorted().limit(20).toList();
+        return messages.stream().distinct().sorted().limit(MAX_VALIDATION_ERRORS).toList();
     }
 
     private ResponseEntity<Object> convert(ResponseEntity<?> response) {

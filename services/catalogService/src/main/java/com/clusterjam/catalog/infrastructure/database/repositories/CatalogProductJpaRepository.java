@@ -15,6 +15,9 @@ public interface CatalogProductJpaRepository extends JpaRepository<CatalogProduc
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<CatalogProductEntity> findLockedById(UUID id);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    Optional<CatalogProductEntity> findSharedLockedById(UUID id);
+
     List<CatalogProductEntity> findAllByOrderByIdAsc(Limit limit);
 
     List<CatalogProductEntity> findByIdGreaterThanOrderByIdAsc(UUID after, Limit limit);

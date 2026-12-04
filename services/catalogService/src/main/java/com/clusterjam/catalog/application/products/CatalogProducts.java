@@ -5,6 +5,8 @@ import java.util.UUID;
 
 public final class CatalogProducts {
 
+    public static final String DEFAULT_CURRENCY = "MXN";
+
     private CatalogProducts() {
     }
 

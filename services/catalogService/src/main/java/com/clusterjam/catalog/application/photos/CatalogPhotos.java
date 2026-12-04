@@ -5,6 +5,12 @@ import java.util.UUID;
 
 public final class CatalogPhotos {
 
+    public static final int MAX_FILE_BYTES = 10_000_000;
+    public static final int SIGNED_LINK_TTL_SECONDS = 60;
+
+    private static final String PNG_EXTENSION = ".png";
+    private static final String THUMBNAIL_SUFFIX = "-thumb.png";
+
     private CatalogPhotos() {
     }
 
@@ -27,7 +33,7 @@ public final class CatalogPhotos {
 
         public static Objects fresh(String bucket) {
             UUID id = UUID.randomUUID();
-            return new Objects(id, bucket, id + ".png", id + "-thumb.png");
+            return new Objects(id, bucket, id + PNG_EXTENSION, id + THUMBNAIL_SUFFIX);
         }
     }
 

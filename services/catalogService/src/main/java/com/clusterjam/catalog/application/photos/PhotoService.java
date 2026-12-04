@@ -16,10 +16,12 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class PhotoService {
 
+    private static final int MAX_CONCURRENT_UPLOADS = 2;
+
     private final PhotoTransactions transactions;
     private final PhotoImages images;
     private final PhotoStorage storage;
-    private final Semaphore uploads = new Semaphore(2);
+    private final Semaphore uploads = new Semaphore(MAX_CONCURRENT_UPLOADS);
 
     public PhotoService(PhotoTransactions transactions, PhotoImages images, PhotoStorage storage) {
         this.transactions = transactions;
@@ -53,9 +55,9 @@ public class PhotoService {
         if (!photo.active()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        Instant expires = Instant.now().plusSeconds(60);
-        String original = storage.sign(photo.bucket(), photo.original(), 60);
-        String thumbnail = storage.sign(photo.bucket(), photo.thumbnail(), 60);
+        Instant expires = Instant.now().plusSeconds(CatalogPhotos.SIGNED_LINK_TTL_SECONDS);
+        String original = storage.sign(photo.bucket(), photo.original(), CatalogPhotos.SIGNED_LINK_TTL_SECONDS);
+        String thumbnail = storage.sign(photo.bucket(), photo.thumbnail(), CatalogPhotos.SIGNED_LINK_TTL_SECONDS);
         return new Links(original, thumbnail, expires);
     }
 }

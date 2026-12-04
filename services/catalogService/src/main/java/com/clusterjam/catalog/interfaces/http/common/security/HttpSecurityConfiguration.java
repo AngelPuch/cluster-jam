@@ -25,7 +25,14 @@ import org.springframework.security.web.authentication.AnonymousAuthenticationFi
 @EnableWebSecurity
 public class HttpSecurityConfiguration {
 
-    private static final String INTERNAL = "/api/v1/internal";
+    private static final String API_PREFIX = "/api/v1";
+    private static final String INTERNAL = API_PREFIX + "/internal";
+    private static final String ADMIN = API_PREFIX + "/admin";
+    private static final String PRODUCTS = API_PREFIX + "/products";
+    private static final String REFERENCES = API_PREFIX + "/catalog/references";
+    private static final int ORDER_INTERNAL = 1;
+    private static final int ORDER_HUMAN = 2;
+    private static final int ORDER_TECHNICAL = 3;
 
     private final SecurityProblemHandlers problems;
     private final WriteQuotaFilter writeQuota;
@@ -41,7 +48,7 @@ public class HttpSecurityConfiguration {
     }
 
     @Bean
-    @Order(1)
+    @Order(ORDER_INTERNAL)
     SecurityFilterChain internalApi(HttpSecurity http) throws Exception {
         base(http);
         return http.securityMatcher(INTERNAL, INTERNAL + "/**")
@@ -56,7 +63,7 @@ public class HttpSecurityConfiguration {
     }
 
     @Bean
-    @Order(2)
+    @Order(ORDER_HUMAN)
     SecurityFilterChain humanApi(
         HttpSecurity http,
         @Qualifier("humanJwtDecoder") JwtDecoder decoder
@@ -65,15 +72,13 @@ public class HttpSecurityConfiguration {
         converter.setJwtGrantedAuthoritiesConverter(CatalogJwtAuthorities::human);
 
         base(http);
-        return http.securityMatcher("/api/v1", "/api/v1/**")
+        return http.securityMatcher(API_PREFIX, API_PREFIX + "/**")
             .authorizeHttpRequests(access -> access
-                .requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/**",
-                    "/api/v1/catalog/references")
+                .requestMatchers(HttpMethod.GET, PRODUCTS, PRODUCTS + "/**", REFERENCES)
                 .hasAnyAuthority(CatalogAuthority.CLIENT, CatalogAuthority.ADMIN)
-                .requestMatchers(HttpMethod.HEAD, "/api/v1/products", "/api/v1/products/**",
-                    "/api/v1/catalog/references")
+                .requestMatchers(HttpMethod.HEAD, PRODUCTS, PRODUCTS + "/**", REFERENCES)
                 .hasAnyAuthority(CatalogAuthority.CLIENT, CatalogAuthority.ADMIN)
-                .requestMatchers("/api/v1/admin", "/api/v1/admin/**").hasAuthority(CatalogAuthority.ADMIN)
+                .requestMatchers(ADMIN, ADMIN + "/**").hasAuthority(CatalogAuthority.ADMIN)
                 .anyRequest().denyAll())
             .oauth2ResourceServer(oauth -> oauth.authenticationEntryPoint(problems)
                 .withObjectPostProcessor(bearerFailures())
@@ -83,7 +88,7 @@ public class HttpSecurityConfiguration {
     }
 
     @Bean
-    @Order(3)
+    @Order(ORDER_TECHNICAL)
     SecurityFilterChain technicalEndpoints(HttpSecurity http) throws Exception {
         base(http);
         return http.authorizeHttpRequests(access -> access

@@ -18,6 +18,11 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class PhotoTransactions {
 
+    private static final long FAILED_UPLOAD_CLEANUP_DELAY_SECONDS = 3600L;
+    private static final long RETIRED_PHOTO_CLEANUP_DELAY_SECONDS = 300L;
+    private static final String AUDIT_ACTION_REPLACE = "PHOTO_REPLACE";
+    private static final String AUDIT_ACTION_RETIRE = "PHOTO_RETIRE";
+
     private final PhotoStore store;
     private final PhotoStorage storage;
 
@@ -29,7 +34,7 @@ public class PhotoTransactions {
     @Transactional
     public Objects prepare() {
         Objects objects = Objects.fresh(storage.bucket());
-        store.queue(objects, Instant.now().plusSeconds(3600));
+        store.queue(objects, Instant.now().plusSeconds(FAILED_UPLOAD_CLEANUP_DELAY_SECONDS));
         return objects;
     }
 
@@ -49,7 +54,7 @@ public class PhotoTransactions {
         storage.upload(objects.bucket(), objects.thumbnail(), pixels.thumbnail());
         Photo saved = store.save(slot, objects);
         previous.ifPresent(old -> queueOld(old));
-        store.audit(actor, saved, "PHOTO_REPLACE");
+        store.audit(actor, saved, AUDIT_ACTION_REPLACE);
         store.removeTask(objects.id());
         return saved;
     }
@@ -60,14 +65,14 @@ public class PhotoTransactions {
         Photo previous = get(slot);
         check(Optional.of(previous), match, false);
         Photo retired = store.retire(slot);
-        store.audit(actor, retired, "PHOTO_RETIRE");
+        store.audit(actor, retired, AUDIT_ACTION_RETIRE);
         queueOld(previous);
         return retired;
     }
 
     private void queueOld(Photo photo) {
         store.queue(new Objects(UUID.randomUUID(), photo.bucket(), photo.original(), photo.thumbnail()),
-            Instant.now().plusSeconds(300));
+            Instant.now().plusSeconds(RETIRED_PHOTO_CLEANUP_DELAY_SECONDS));
     }
 
     private void check(Optional<Photo> previous, String match, boolean create) {

@@ -30,7 +30,7 @@ public class OutboxPublicationService {
         try {
             store.markPublished(event.messageId());
         } catch (RuntimeException databaseFailure) {
-            throw new OutboxPublicationFailure(event.messageId(), "OUTBOX_WRITE_FAILED");
+            throw new OutboxPublicationFailure(event.messageId(), OutboxPublicationFailure.CODE_OUTBOX_WRITE_FAILED);
         }
         return Optional.of(event.messageId());
     }

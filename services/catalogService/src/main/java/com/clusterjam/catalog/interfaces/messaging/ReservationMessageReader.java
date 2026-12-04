@@ -1,6 +1,7 @@
 package com.clusterjam.catalog.interfaces.messaging;
 
 import java.util.HashSet;
+import java.util.Map;
 import java.util.UUID;
 
 import com.clusterjam.catalog.application.reservations.InvalidReservationMessage;
@@ -16,6 +17,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public final class ReservationMessageReader {
+
+    private static final Map<String, Class<? extends Command>> COMMAND_TYPES = Map.of(
+        ReservationMessages.RESERVE, ReserveCommand.class,
+        ReservationMessages.CONFIRM, ConfirmCommand.class,
+        ReservationMessages.RELEASE, ReleaseCommand.class,
+        ReservationMessages.CONSUME, ConsumeCommand.class
+    );
 
     private final JsonMapper json;
     private final Validator validator;
@@ -35,30 +43,40 @@ public final class ReservationMessageReader {
 
     public Command readCommand(byte[] body, String routingKey) {
         try {
-            Class<? extends Command> target = switch (routingKey) {
-                case ReservationMessages.RESERVE -> ReserveCommand.class;
-                case ReservationMessages.CONFIRM -> ConfirmCommand.class;
-                case ReservationMessages.RELEASE -> ReleaseCommand.class;
-                case ReservationMessages.CONSUME -> ConsumeCommand.class;
-                default -> throw new InvalidReservationMessage();
-            };
+            Class<? extends Command> target = resolveCommandType(routingKey);
             Command command = json.readValue(body, target);
-            if (command == null || !validator.validate(command).isEmpty() || !routingKey.equals(command.type())) {
-                throw new InvalidReservationMessage();
-            }
+            validateCommand(command, routingKey);
             if (command instanceof ReserveCommand reserve) {
-                var variants = new HashSet<UUID>();
-                for (var line : reserve.data().lines()) {
-                    if (!variants.add(line.variantId())) {
-                        throw new InvalidReservationMessage();
-                    }
-                }
+                validateUniqueVariants(reserve);
             }
             return command;
         } catch (InvalidReservationMessage invalid) {
             throw invalid;
         } catch (RuntimeException malformed) {
             throw new InvalidReservationMessage();
+        }
+    }
+
+    private Class<? extends Command> resolveCommandType(String routingKey) {
+        Class<? extends Command> target = routingKey == null ? null : COMMAND_TYPES.get(routingKey);
+        if (target == null) {
+            throw new InvalidReservationMessage();
+        }
+        return target;
+    }
+
+    private void validateCommand(Command command, String routingKey) {
+        if (command == null || !validator.validate(command).isEmpty() || !routingKey.equals(command.type())) {
+            throw new InvalidReservationMessage();
+        }
+    }
+
+    private void validateUniqueVariants(ReserveCommand reserve) {
+        var variants = new HashSet<UUID>();
+        for (var line : reserve.data().lines()) {
+            if (!variants.add(line.variantId())) {
+                throw new InvalidReservationMessage();
+            }
         }
     }
 }

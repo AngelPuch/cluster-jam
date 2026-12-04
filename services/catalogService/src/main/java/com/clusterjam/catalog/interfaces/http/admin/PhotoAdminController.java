@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 
+import com.clusterjam.catalog.application.photos.CatalogPhotos;
 import com.clusterjam.catalog.application.photos.CatalogPhotos.Links;
 import com.clusterjam.catalog.application.photos.CatalogPhotos.Photo;
 import com.clusterjam.catalog.application.photos.CatalogPhotos.Side;
@@ -44,6 +45,11 @@ import org.springframework.web.server.ResponseStatusException;
 @Tag(name = "Admin photos")
 public class PhotoAdminController {
 
+    private static final int MAX_REFERENCE_ID = Short.MAX_VALUE;
+    private static final int MAX_HEADER_LENGTH = 128;
+    private static final String FILE_PART_NAME = "file";
+    private static final String IF_NONE_MATCH_ANY = "*";
+
     private final PhotoService service;
 
     public PhotoAdminController(PhotoService service) {
@@ -63,10 +69,11 @@ public class PhotoAdminController {
     @ApiResponse(responseCode = "200", useReturnTypeSchema = true, description = "Photo metadata.",
         headers = @Header(name = "ETag", schema = @Schema(type = "string")))
     public ResponseEntity<PhotoView> get(
-        @PathVariable UUID productId, @PathVariable @Min(1) @Max(32767) int colorId, @PathVariable Side side
+        @PathVariable UUID productId, @PathVariable @Min(1) @Max(MAX_REFERENCE_ID) int colorId,
+        @PathVariable Side side
     ) {
         Photo photo = service.get(new Slot(productId, colorId, side));
-        return response(photo, 200);
+        return response(photo, HttpStatus.OK);
     }
 
     @PutMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -85,31 +92,18 @@ public class PhotoAdminController {
     @ApiResponse(responseCode = "428", ref = "#/components/responses/CatalogMissingRevision")
     public ResponseEntity<PhotoView> upload(
         @AuthenticationPrincipal Jwt jwt,
-        @PathVariable UUID productId, @PathVariable @Min(1) @Max(32767) int colorId, @PathVariable Side side,
+        @PathVariable UUID productId, @PathVariable @Min(1) @Max(MAX_REFERENCE_ID) int colorId,
+        @PathVariable Side side,
         @Parameter(schema = @Schema(type = "string", format = "binary"))
-        @RequestPart("file") MultipartFile file,
+        @RequestPart(FILE_PART_NAME) MultipartFile file,
         HttpServletRequest request
     ) throws IOException {
-        String match = header(request, HttpHeaders.IF_MATCH);
-        String none = header(request, HttpHeaders.IF_NONE_MATCH);
-        if (match == null && none == null) {
-            throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED);
-        }
-        if (match != null && none != null || none != null && !none.equals("*")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        }
-        if (!(request instanceof MultipartHttpServletRequest multipart)
-            || multipart.getMultiFileMap().size() != 1 || multipart.getFiles("file").size() != 1
-            || !multipart.getParameterMap().isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
-        }
-        byte[] content;
-        try (var input = file.getInputStream()) {
-            content = input.readNBytes(10_000_001);
-        }
+        UploadPrecondition precondition = resolveUploadPrecondition(request);
+        validateSingleFilePart(request);
+        byte[] content = readBoundedContent(file);
         Photo photo = service.replace(UUID.fromString(jwt.getSubject()), new Slot(productId, colorId, side),
-            match, none != null, content);
-        return response(photo, none != null ? 201 : 200);
+            precondition.match(), precondition.create(), content);
+        return response(photo, precondition.create() ? HttpStatus.CREATED : HttpStatus.OK);
     }
 
     @DeleteMapping
@@ -118,7 +112,8 @@ public class PhotoAdminController {
         required = true, schema = @Schema(type = "string"))
     public ResponseEntity<PhotoView> retire(
         @AuthenticationPrincipal Jwt jwt,
-        @PathVariable UUID productId, @PathVariable @Min(1) @Max(32767) int colorId, @PathVariable Side side,
+        @PathVariable UUID productId, @PathVariable @Min(1) @Max(MAX_REFERENCE_ID) int colorId,
+        @PathVariable Side side,
         HttpServletRequest request
     ) {
         String match = header(request, HttpHeaders.IF_MATCH);
@@ -126,19 +121,47 @@ public class PhotoAdminController {
             throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED);
         }
         return response(service.retire(UUID.fromString(jwt.getSubject()),
-            new Slot(productId, colorId, side), match), 200);
+            new Slot(productId, colorId, side), match), HttpStatus.OK);
     }
 
     @PostMapping("/links")
     @Operation(summary = "Issue private photo and thumbnail links valid for 60 seconds.")
     public ResponseEntity<Links> links(
-        @PathVariable UUID productId, @PathVariable @Min(1) @Max(32767) int colorId, @PathVariable Side side
+        @PathVariable UUID productId, @PathVariable @Min(1) @Max(MAX_REFERENCE_ID) int colorId,
+        @PathVariable Side side
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .body(service.links(new Slot(productId, colorId, side)));
     }
 
-    private ResponseEntity<PhotoView> response(Photo photo, int status) {
+    private UploadPrecondition resolveUploadPrecondition(HttpServletRequest request) {
+        String match = header(request, HttpHeaders.IF_MATCH);
+        String none = header(request, HttpHeaders.IF_NONE_MATCH);
+        if (match == null && none == null) {
+            throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED);
+        }
+        if (match != null && none != null || none != null && !IF_NONE_MATCH_ANY.equals(none)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return new UploadPrecondition(match, none != null);
+    }
+
+    private void validateSingleFilePart(HttpServletRequest request) {
+        if (!(request instanceof MultipartHttpServletRequest multipart)
+            || multipart.getMultiFileMap().size() != 1
+            || multipart.getFiles(FILE_PART_NAME).size() != 1
+            || !multipart.getParameterMap().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        }
+    }
+
+    private byte[] readBoundedContent(MultipartFile file) throws IOException {
+        try (var input = file.getInputStream()) {
+            return input.readNBytes(CatalogPhotos.MAX_FILE_BYTES + 1);
+        }
+    }
+
+    private ResponseEntity<PhotoView> response(Photo photo, HttpStatus status) {
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
             .eTag(photo.etag()).body(PhotoView.from(photo));
     }
@@ -148,9 +171,12 @@ public class PhotoAdminController {
         if (values.isEmpty()) {
             return null;
         }
-        if (values.size() != 1 || values.getFirst().length() > 128) {
+        if (values.size() != 1 || values.getFirst().length() > MAX_HEADER_LENGTH) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         return values.getFirst().strip();
+    }
+
+    private record UploadPrecondition(String match, boolean create) {
     }
 }

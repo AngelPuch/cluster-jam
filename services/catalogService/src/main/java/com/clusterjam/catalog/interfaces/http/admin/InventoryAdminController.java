@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.clusterjam.catalog.application.inventory.InventoryFailure;
+import com.clusterjam.catalog.application.inventory.InventoryModels;
 import com.clusterjam.catalog.application.inventory.InventoryModels.Balance;
 import com.clusterjam.catalog.application.inventory.InventoryModels.History;
 import com.clusterjam.catalog.application.inventory.InventoryModels.Movement;
@@ -42,9 +43,27 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Admin inventory")
 public class InventoryAdminController {
 
+    private static final String HEADER_IDEMPOTENCY_KEY = "Idempotency-Key";
+    private static final String HEADER_IDEMPOTENCY_REPLAYED = "Idempotency-Replayed";
+    private static final String MOVEMENTS_PATH_PREFIX = "/api/v1/admin/variants/";
+    private static final String MOVEMENTS_PATH_SUFFIX = "/inventory/movements/";
+    private static final String DEFAULT_AFTER_VERSION = "0";
+    private static final String DEFAULT_PAGE_LIMIT = "20";
+    private static final int MIN_PAGE_LIMIT = 1;
+    private static final int MAX_PAGE_LIMIT = 100;
+    private static final String REASON_PATTERN = "[^\\p{Cc}\\p{Cf}]+";
+    private static final java.util.regex.Pattern UUID_PATTERN = java.util.regex.Pattern.compile(
+        "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
     public record AdjustmentInput(
-        @NotNull @Min(-1_000_000) @Max(1_000_000) Integer quantityDelta,
-        @NotBlank @Size(max = 200) @Pattern(regexp = "[^\\p{Cc}\\p{Cf}]+") String reason
+        @NotNull
+        @Min(InventoryModels.MIN_ADJUSTMENT_DELTA)
+        @Max(InventoryModels.MAX_ADJUSTMENT_DELTA)
+        Integer quantityDelta,
+        @NotBlank
+        @Size(max = InventoryModels.MAX_REASON_LENGTH)
+        @Pattern(regexp = REASON_PATTERN)
+        String reason
     ) {
     }
 
@@ -71,7 +90,7 @@ public class InventoryAdminController {
         useReturnTypeSchema = true,
         headers = {
             @Header(name = "Location", description = "Administrative movement URL.", schema = @Schema(type = "string")),
-            @Header(name = "Idempotency-Replayed", schema = @Schema(type = "boolean"))
+            @Header(name = HEADER_IDEMPOTENCY_REPLAYED, schema = @Schema(type = "boolean"))
         }
     )
     @ApiResponse(responseCode = "409", description = "Insufficient unreserved stock, key conflict or numeric limit.",
@@ -85,23 +104,23 @@ public class InventoryAdminController {
         @PathVariable UUID variantId,
         @Parameter(required = true, description = "One canonical UUID per administrator action.",
             schema = @Schema(type = "string", format = "uuid"))
-        @RequestHeader(name = "Idempotency-Key", required = false) List<String> keys,
+        @RequestHeader(name = HEADER_IDEMPOTENCY_KEY, required = false) List<String> keys,
         @Valid @RequestBody AdjustmentInput input
     ) {
         var result = service.adjust(UUID.fromString(jwt.getSubject()), requireKey(keys), variantId,
             input.quantityDelta(), input.reason());
-        URI location = URI.create("/api/v1/admin/variants/" + variantId + "/inventory/movements/"
+        URI location = URI.create(MOVEMENTS_PATH_PREFIX + variantId + MOVEMENTS_PATH_SUFFIX
             + result.movement().id());
         return ResponseEntity.created(location).cacheControl(CacheControl.noStore())
-            .header("Idempotency-Replayed", Boolean.toString(result.replayed())).body(result.movement());
+            .header(HEADER_IDEMPOTENCY_REPLAYED, Boolean.toString(result.replayed())).body(result.movement());
     }
 
     @GetMapping("/movements")
     @Operation(summary = "Read inventory movements in ascending inventory version order.")
     public ResponseEntity<History> history(
         @PathVariable UUID variantId,
-        @RequestParam(defaultValue = "0") @Min(0) int afterVersion,
-        @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit
+        @RequestParam(defaultValue = DEFAULT_AFTER_VERSION) @Min(0) int afterVersion,
+        @RequestParam(defaultValue = DEFAULT_PAGE_LIMIT) @Min(MIN_PAGE_LIMIT) @Max(MAX_PAGE_LIMIT) int limit
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .body(service.history(variantId, afterVersion, limit));
@@ -114,10 +133,9 @@ public class InventoryAdminController {
     }
 
     private UUID requireKey(List<String> keys) {
-        if (keys == null || keys.size() != 1 || !keys.get(0).matches(
-            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) {
+        if (keys == null || keys.size() != 1 || !UUID_PATTERN.matcher(keys.getFirst()).matches()) {
             throw new InventoryFailure(InventoryFailure.Reason.INVALID);
         }
-        return UUID.fromString(keys.get(0));
+        return UUID.fromString(keys.getFirst());
     }
 }

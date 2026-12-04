@@ -25,6 +25,9 @@ public class OpenApiConfiguration {
 
     private static final String USER_BEARER = "supabaseBearer";
     private static final String INTERNAL_API_KEY = "internalApiKey";
+    private static final String API_PREFIX = "/api/v1/";
+    private static final String INTERNAL_PREFIX = "/api/v1/internal/";
+    private static final String PROBLEM_SCHEMA_REF = "#/components/schemas/ProblemDetails";
 
     @Bean
     OpenAPI catalogOpenApi() {
@@ -49,8 +52,8 @@ public class OpenApiConfiguration {
     @Bean
     OpenApiCustomizer commonProblemResponse() {
         return api -> api.getPaths().forEach((route, path) -> path.readOperations().forEach(operation -> {
-            if (route.startsWith("/api/v1/")) {
-                String scheme = route.startsWith("/api/v1/internal/") ? INTERNAL_API_KEY : USER_BEARER;
+            if (route.startsWith(API_PREFIX)) {
+                String scheme = route.startsWith(INTERNAL_PREFIX) ? INTERNAL_API_KEY : USER_BEARER;
                 operation.addSecurityItem(new SecurityRequirement().addList(scheme));
             }
             operation.getResponses().putIfAbsent("default", problem("RFC 9457 Problem Details."));
@@ -61,7 +64,7 @@ public class OpenApiConfiguration {
         return new ApiResponse().description(description)
             .content(new Content().addMediaType(
                 org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-                new MediaType().schema(new Schema<>().$ref("#/components/schemas/ProblemDetails"))));
+                new MediaType().schema(new Schema<>().$ref(PROBLEM_SCHEMA_REF))));
     }
 
     private SecurityScheme bearer(String description) {

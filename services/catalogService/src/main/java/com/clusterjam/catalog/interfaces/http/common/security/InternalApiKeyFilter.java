@@ -21,6 +21,7 @@ public final class InternalApiKeyFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Api-Key";
 
+    private static final String INTERNAL_PRINCIPAL = "internal-service";
     private static final List<GrantedAuthority> AUTHORITIES =
         List.of(new SimpleGrantedAuthority(CatalogAuthority.INTERNAL));
 
@@ -43,7 +44,7 @@ public final class InternalApiKeyFilter extends OncePerRequestFilter {
             if (provided != null
                 && MessageDigest.isEqual(expectedKey, provided.getBytes(StandardCharsets.UTF_8))) {
                 var authentication = UsernamePasswordAuthenticationToken.authenticated(
-                    "internal-service", null, AUTHORITIES);
+                    INTERNAL_PRINCIPAL, null, AUTHORITIES);
                 SecurityContext context = SecurityContextHolder.createEmptyContext();
                 context.setAuthentication(authentication);
                 SecurityContextHolder.setContext(context);

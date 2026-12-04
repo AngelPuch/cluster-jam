@@ -26,6 +26,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Repository
 public class CatalogPhotoJpaStore implements PhotoStore {
 
+    private static final int DUE_TASKS_BATCH_SIZE = 10;
+
     private final CatalogPhotoJpaRepository photos;
     private final CatalogPhotoTaskJpaRepository tasks;
     private final CatalogProductJpaRepository products;
@@ -52,8 +54,9 @@ public class CatalogPhotoJpaStore implements PhotoStore {
     }
 
     private Optional<CatalogPhotoEntity> entity(Slot slot) {
-        return photos.findByProductIdAndColorIdAndSide(slot.productId(), (short) slot.colorId(),
-            slot.side() == Side.FRONT ? "FRENTE" : "ESPALDA");
+        String side = slot.side() == Side.FRONT
+            ? CatalogPhotoEntity.DB_SIDE_FRONT : CatalogPhotoEntity.DB_SIDE_BACK;
+        return photos.findByProductIdAndColorIdAndSide(slot.productId(), (short) slot.colorId(), side);
     }
 
     @Override
@@ -98,7 +101,7 @@ public class CatalogPhotoJpaStore implements PhotoStore {
 
     @Override
     public List<UUID> dueTasks(Instant now) {
-        return tasks.findByCleanupAfterLessThanEqualOrderByCleanupAfterAsc(now, Limit.of(10))
+        return tasks.findByCleanupAfterLessThanEqualOrderByCleanupAfterAsc(now, Limit.of(DUE_TASKS_BATCH_SIZE))
             .stream().map(row -> row.objects().id()).toList();
     }
 

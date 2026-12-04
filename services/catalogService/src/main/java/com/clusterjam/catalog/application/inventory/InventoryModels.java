@@ -6,6 +6,10 @@ import java.util.UUID;
 
 public final class InventoryModels {
 
+    public static final int MIN_ADJUSTMENT_DELTA = -1_000_000;
+    public static final int MAX_ADJUSTMENT_DELTA = 1_000_000;
+    public static final int MAX_REASON_LENGTH = 200;
+
     private InventoryModels() {
     }
 

@@ -11,15 +11,20 @@ import org.springframework.security.oauth2.jwt.Jwt;
 
 public final class CatalogJwtAuthorities {
 
+    private static final String CLAIM_APP_METADATA = "app_metadata";
+    private static final String CLAIM_APP_ROLE = "app_role";
+    private static final String ROLE_CLIENT = "cliente";
+    private static final String ROLE_ADMIN = "administrador";
+
     private CatalogJwtAuthorities() {
     }
 
     public static Collection<GrantedAuthority> human(Jwt jwt) {
-        if (jwt.getClaims().get("app_metadata") instanceof Map<?, ?> metadata
-            && metadata.get("app_role") instanceof String role) {
+        if (jwt.getClaims().get(CLAIM_APP_METADATA) instanceof Map<?, ?> metadata
+            && metadata.get(CLAIM_APP_ROLE) instanceof String role) {
             return switch (role) {
-                case "cliente" -> List.of(new SimpleGrantedAuthority(CatalogAuthority.CLIENT));
-                case "administrador" -> List.of(new SimpleGrantedAuthority(CatalogAuthority.ADMIN));
+                case ROLE_CLIENT -> List.of(new SimpleGrantedAuthority(CatalogAuthority.CLIENT));
+                case ROLE_ADMIN -> List.of(new SimpleGrantedAuthority(CatalogAuthority.ADMIN));
                 default -> List.of();
             };
         }

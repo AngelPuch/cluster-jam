@@ -13,15 +13,18 @@ import org.springframework.stereotype.Component;
 public class CatalogOutboxWorker {
 
     private static final Logger LOG = LoggerFactory.getLogger(CatalogOutboxWorker.class);
+    private static final long POLL_DELAY_MS = 5000L;
+    private static final int MAX_EVENTS_PER_PASS = 10;
+
     private final OutboxPublicationService publications;
 
     public CatalogOutboxWorker(OutboxPublicationService publications) {
         this.publications = publications;
     }
 
-    @Scheduled(fixedDelay = 5000, initialDelay = 5000)
+    @Scheduled(fixedDelay = POLL_DELAY_MS, initialDelay = POLL_DELAY_MS)
     public void publish() {
-        for (int index = 0; index < 10; index++) {
+        for (int index = 0; index < MAX_EVENTS_PER_PASS; index++) {
             try {
                 var published = publications.publishNext();
                 if (published.isEmpty()) {
