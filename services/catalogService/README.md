@@ -63,15 +63,6 @@ required table and column privileges. Recreate disposable local volumes if
 upgrading from a previous un-consolidated schema history, and use new
 versioned files for changes to deployed schemas.
 
-Run the automated test suite (unit, integration and component tests with
-Testcontainers for PostgreSQL 18 and RabbitMQ 4; requires an active Docker
-daemon and needs no `.env` file or test flags):
-
-    .\mvnw.cmd clean verify
-
-To run Checkstyle and the full suite in CI or Linux/macOS:
-
-    ./mvnw -B clean verify
 
 To stop the local database and preserve its data:
 
@@ -232,12 +223,6 @@ from the monorepo root.
 
 ## Reserve stock, complete its lifecycle and publish results (branches 9-11)
 
-Apply V1 through V3 and provision the broker before running the service in
-development or staging (`infra/local/init-broker.py` or `infra/rabbitmq/init-broker.sh`).
-The process uses the `catalog-consumer` account.
-Set CATALOG_MESSAGING_ENABLED=true only after provisioning and migration.
-The loopback development broker uses port 5672 and TLS=false.
-Staging uses its existing AMQPS configuration and trusted certificates.
 
 Catalog consumes reserve-stock, confirm-reservation, release-reservation and
 consume-stock commands from catalog.commands.v1. Its type is the full
