@@ -11,7 +11,7 @@ Despliegue sencillo basado en **Vagrant + Ubuntu 24.04 + Docker Compose + NGINX 
 - `postgres/`: scripts `001-bootstrap-*.sql` que crean roles con privilegios mínimos al inicializar cada BD.
 - `node-a/` y `node-b/`: archivos `compose.yaml` y `.env.example` para VM A y VM B.
 - `local/`: despliegue local Full Stack en Docker Desktop (Windows) en HTTP y AMQP planos, sin TLS ni mTLS (ver [local/README.md](local/README.md)).
-- `ci/`: scripts de aprovisionamiento del broker desechable usados **únicamente** por GitHub Actions (`catalog-ci.yml` y `payments-ci.yml`).
+- `ci/`: scripts de aprovisionamiento del broker desechable usados **únicamente** por GitHub Actions (`payments-ci.yml`).
 
 ## Arquitectura (3 + 2 activos → 4 + 3 al agregar `orders` y `reports`)
 

@@ -63,14 +63,6 @@ required table and column privileges. Recreate disposable local volumes if
 upgrading from a previous un-consolidated schema history, and use new
 versioned files for changes to deployed schemas.
 
-Run Maven verify for the standard HTTP and contract checks. For the admin
-integration tests, set CATALOG_VERIFY_POSTGRES=true and load the database
-environment for a migrated development or test database. The tests send
-requests through the API as app_catalogo and use CATALOG_MIGRATION_PASSWORD
-with migrator_catalogo to inspect the inventory and audit rows. Hibernate
-validates its mappings against that database during the integration run. The test
-requests create sample records. Clear the test flag and migration password
-before launching the API.
 
 To stop the local database and preserve its data:
 
@@ -142,9 +134,9 @@ eligible after five minutes. The worker checks active references before
 deleting a pair and retries failures in later cycles. Its delay defaults
 to 60000 ms through CATALOG_PHOTO_CLEANUP_DELAY_MS.
 
-The photo integration scenarios run with CATALOG_VERIFY_POSTGRES=true
-against a migrated test database and a fake Storage provider. Manually
-verify upload, signed links and retirement with a development bucket.
+The photo persistence integration tests run against Testcontainers PostgreSQL
+with an in-memory `PhotoStorage` test double. Manually verify upload, signed
+links and retirement with a development bucket.
 
 ## Read catalog and compatibility
 
@@ -176,9 +168,8 @@ For direct local HTTP use 127.0.0.1:8083 and real user tokens from Auth.
 The local Nginx configuration and CatalogDevIdentity described in the
 branch-7 handoff are not tracked in the main revision used for branch 8.
 
-The two catalog read integration tests run with CATALOG_VERIFY_POSTGRES=true.
-Keep CATALOG_NGINX_EXE unset for this checkout's direct HTTP checks. The
-tests verify signed JWTs, database queries and cursor behavior.
+Catalog read, cursor, compatibility and readiness behavior are verified against
+real Testcontainers PostgreSQL migrations (`V1`–`V3`) during `mvnw verify`.
 
 ## Inventory adjustments
 
@@ -218,29 +209,20 @@ app_catalogo can append and read movements/keys. Adjustments change physical
 stock and reservations change reserved stock, with the same inventory revision. It cannot edit or delete history.
 Lock or database unavailability returns 503; retry with the same key.
 
-InventoryAdminHttpTest adds three PostgreSQL HTTP tests for permissions,
-validation, historical replay, key conflict, reserved stock and concurrency.
-The decoder override exists only in test sources; Postman uses real Auth
-credentials. The shared Nginx route also forwards /api/v1/admin/variants.
+Inventory adjustments, idempotency replay/conflict and concurrent withdrawal
+serialization are verified against real Testcontainers PostgreSQL (`app_catalogo`)
+and HTTP endpoints during `mvnw verify`. The shared Nginx route also forwards
+`/api/v1/admin/variants`.
 
-## Update the OpenAPI snapshot
+## OpenAPI contract snapshot
 
-Run from this service directory on Windows:
-
-    .\mvnw.cmd "-Dtest=CatalogOpenApiContractTest" "-Dcatalog.openapi.write=true" test
-    .\mvnw.cmd clean verify
-
-Commit the generated contracts/openapi/catalog/v1/openapi.json from the
-monorepo root. The standard verification detects drift against the snapshot.
+The component test suite verifies `/openapi.json` against
+`contracts/openapi/catalog/v1/openapi.json` during `mvnw verify`. Commit any
+intentional contract changes under `contracts/openapi/catalog/v1/openapi.json`
+from the monorepo root.
 
 ## Reserve stock, complete its lifecycle and publish results (branches 9-11)
 
-Apply V1 through V3 and provision the disposable broker with
-infra/ci/provision-catalog-broker.py. The process uses the catalog-consumer
-account; the local smoke test uses orders-test-publisher.
-Set CATALOG_MESSAGING_ENABLED=true only after provisioning and migration.
-The loopback development broker uses port 5672 and TLS=false.
-Staging uses its existing AMQPS configuration and trusted certificates.
 
 Catalog consumes reserve-stock, confirm-reservation, release-reservation and
 consume-stock commands from catalog.commands.v1. Its type is the full
@@ -263,16 +245,10 @@ There are no message hashes, SQL quarantine, durable failure counters or
 AMQP status queries. The runtime does not configure broker resources.
 Readiness still checks database/migrations; check the queue consumer in RabbitMQ.
 
-ReservationMessageReaderTest checks ordinary JSON/ISO-8601 and basic domain data.
-ReservationCommandConsumerTest checks ACK order and the bounded rejection path.
-ReservationStockTest has three PostgreSQL tests for order/message idempotency,
-whole-basket rejection and competing buyers for the last unit.
-ReservationRabbitTest adds one optional live-broker smoke test.
-Set CATALOG_VERIFY_POSTGRES=true for database tests and
-CATALOG_VERIFY_RABBITMQ=true for the loopback broker test.
-Both require a migrated test/development database and fixture migrator password.
-The broker test also needs CATALOG_TEST_ORDERS_PASSWORD.
-Clear test flags and migration/admin credentials before launching the API.
+Unit, integration and component tests for reservation commands, stock locking,
+concurrency, inbox deduplication, expiration, confirmation, release and
+consumption run automatically via `mvnw verify` using ephemeral Testcontainers
+PostgreSQL and RabbitMQ instances (no test flags or manual passwords required).
 
 Results are committed as PENDING in app.outbox_catalogo. The publisher marks them
 PUBLISHED only after a positive broker confirm without a returned message.
@@ -301,10 +277,9 @@ The expiration worker uses the existing scheduling configuration from the photo
 feature. CATALOG_RESERVATION_EXPIRATION_ENABLED defaults to true; turn it off
 only while running deterministic integration tests. It works independently of
 RabbitMQ availability and leaves expiration results in outbox.
-ReservationLifecycleReaderTest adds one DTO test.
-ReservationLifecycleTest adds five PostgreSQL scenarios, including wall time
-after waiting for a row lock. The existing live RabbitMQ smoke test now also
-confirms and consumes with repeated deliveries.
+Expiration and lifecycle transitions (including PostgreSQL `clock_timestamp()`
+rechecks under row locks) are verified automatically in integration and
+component tests via `mvnw verify` without waiting 15 minutes.
 
 ## Publish the catalog outbox (branch 11)
 
@@ -339,22 +314,7 @@ Publishing failures stay in outbox; the existing native DLQ is for rejected
 consumer deliveries. Neither creates a SQL quarantine or error exchange.
 Readiness still checks PostgreSQL and migrations, not broker delivery.
 
-The local provisioning script also creates catalog-publisher-test. It can
-create/read only temporary catalog.publisher.test.* queues and bind them to
-catalog.events. It cannot publish catalog events or consume Orders' queue.
-Set CATALOG_TEST_OUTBOX_PASSWORD only for the local broker integration tests.
-Never run the application with a test/admin account.
-
-RabbitMqCatalogEventPublisherTest adds two unit tests.
-OutboxPublicationTest adds one PostgreSQL test for locking, rollback and retry.
-OutboxRabbitTest adds two local broker tests for confirms/returns and recovery
-after an unavailable connection. It uses exclusive temporary observer queues
-and cleans up only the outbox fixtures it created.
-The failure probe uses a closed loopback port; it does not stop the shared broker.
-Existing reservation integration tests explicitly keep the publisher disabled.
-
-Set CATALOG_VERIFY_POSTGRES=true and CATALOG_VERIFY_RABBITMQ=true for the
-essential integration run. It needs the usual migration password plus
-CATALOG_TEST_ORDERS_PASSWORD and CATALOG_TEST_OUTBOX_PASSWORD.
-Turn scheduled expiration/publication off during deterministic tests; clear
-test/admin/migration credentials before starting the application.
+Outbox locking (`FOR NO KEY UPDATE SKIP LOCKED`), publisher confirms, mandatory
+returns and broker recovery are verified automatically against Testcontainers
+PostgreSQL and RabbitMQ during `mvnw verify`. Never run the application with
+an admin broker account.

@@ -6,7 +6,6 @@ on:
         paths:
             - "services/catalogService/**"
             - "infra/postgres/001-bootstrap-catalog.sql"
-            - "infra/ci/provision-catalog-broker.py"
             - "contracts/openapi/catalog/**"
             - "contracts/events/catalog-reservations.v1.md"
             - ".github/workflows/catalog-ci.yml"
@@ -15,7 +14,6 @@ on:
         paths:
             - "services/catalogService/**"
             - "infra/postgres/001-bootstrap-catalog.sql"
-            - "infra/ci/provision-catalog-broker.py"
             - "contracts/openapi/catalog/**"
             - "contracts/events/catalog-reservations.v1.md"
             - ".github/workflows/catalog-ci.yml"
@@ -33,51 +31,6 @@ jobs:
         name: Build, static analysis and tests
         runs-on: ubuntu-24.04
         timeout-minutes: 15
-        services:
-            postgres:
-                image: postgres:18.7-bookworm
-                env:
-                    POSTGRES_DB: catalogo_db
-                    POSTGRES_PASSWORD: catalog-ci-admin-only
-                ports:
-                    - 5432:5432
-                options: >-
-                    --health-cmd "pg_isready -U postgres -d catalogo_db"
-                    --health-interval 2s --health-timeout 3s --health-retries 15
-            rabbitmq:
-                image: rabbitmq:4.3.6-management@sha256:54cb013d76cd1fd6c0a0708f34062ad61c452bb6f016b434c6c33f1a765d2b58
-                env:
-                    RABBITMQ_DEFAULT_USER: clusterjam
-                    RABBITMQ_DEFAULT_PASS: local-development-only
-                    RABBITMQ_DEFAULT_VHOST: clusterjam
-                ports:
-                    - 5672:5672
-                    - 15672:15672
-                options: >-
-                    --health-cmd "rabbitmq-diagnostics -q ping"
-                    --health-interval 5s --health-timeout 5s --health-retries 15
-        env:
-            APP_ENV: test
-            CATALOG_DB_URL: jdbc:postgresql://127.0.0.1:5432/catalogo_db
-            CATALOG_DB_USER: app_catalogo
-            CATALOG_DB_PASSWORD: catalog-ci-runtime-only
-            CATALOG_MIGRATION_PASSWORD: catalog-ci-migration-only
-            CATALOG_CURSOR_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-            CATALOG_VERIFY_POSTGRES: "true"
-            CATALOG_VERIFY_RABBITMQ: "true"
-            CATALOG_RABBITMQ_HOST: 127.0.0.1
-            CATALOG_RABBITMQ_PORT: "5672"
-            CATALOG_RABBITMQ_VHOST: clusterjam
-            CATALOG_RABBITMQ_USER: catalog-consumer
-            CATALOG_RABBITMQ_PASSWORD: catalog-ci-amqp-only
-            CATALOG_RABBITMQ_TLS: "false"
-            CATALOG_BROKER_ADMIN_USER: clusterjam
-            CATALOG_BROKER_ADMIN_PASSWORD: local-development-only
-            CATALOG_TEST_ORDERS_PASSWORD: catalog-ci-orders-only
-            CATALOG_TEST_OUTBOX_PASSWORD: catalog-ci-outbox-only
-            CATALOG_RESERVATION_EXPIRATION_ENABLED: "false"
-            CATALOG_OUTBOX_PUBLISHER_ENABLED: "false"
-            CATALOG_MESSAGING_ENABLED: "false"
         defaults:
             run:
                 working-directory: services/catalogService
@@ -104,23 +57,7 @@ jobs:
             - name: Run static analysis and style checks (Checkstyle)
               run: ./mvnw -B checkstyle:check
 
-            - name: Initialize disposable database roles
-              run: >-
-                  docker exec -i -e CATALOG_DB_PASSWORD -e CATALOG_MIGRATION_PASSWORD
-                  ${{ job.services.postgres.id }} psql -U postgres -d catalogo_db
-                  < ../../infra/postgres/001-bootstrap-catalog.sql
-
-            - name: Apply and validate Flyway migrations
-              env:
-                  FLYWAY_URL: ${{ env.CATALOG_DB_URL }}
-                  FLYWAY_USER: migrator_catalogo
-                  FLYWAY_PASSWORD: ${{ env.CATALOG_MIGRATION_PASSWORD }}
-              run: ./mvnw -B flyway:migrate flyway:validate
-
-            - name: Initialize disposable broker topology
-              run: python3 ../../infra/ci/provision-catalog-broker.py
-
-            - name: Run automated tests and OpenAPI contract
+            - name: Run automated tests (unit, integration and component)
               run: ./mvnw -B verify
 
     docker:
