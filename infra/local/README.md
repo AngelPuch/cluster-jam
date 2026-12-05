@@ -124,8 +124,6 @@ Si ya tenías todo el stack arriba y quieres reemplazar solo un contenedor por t
 docker compose stop catalog
 ```
 
-*(Si luego corres las pruebas de integración de broker de `catalog` con `CATALOG_VERIFY_RABBITMQ=true`, aprovisiona las cuentas de prueba adicionales con `python ..\ci\provision-catalog-broker.py`.)*
-
 ---
 
 ## 5. Consumo desde Postman, Windows WPF y Android Kotlin
