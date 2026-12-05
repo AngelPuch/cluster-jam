@@ -1,5 +1,6 @@
 package com.clusterjam.catalog.infrastructure.database;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,12 +22,16 @@ import com.clusterjam.catalog.application.reads.CatalogReadModels.PhotoRef;
 import com.clusterjam.catalog.application.reads.CatalogReadModels.ProductSize;
 import com.clusterjam.catalog.application.reads.CatalogReadModels.References;
 import com.clusterjam.catalog.application.reads.CatalogReadModels.Variant;
+import com.clusterjam.catalog.infrastructure.database.models.CatalogInventoryEntity;
 import com.clusterjam.catalog.infrastructure.database.models.CatalogPhotoEntity;
 import com.clusterjam.catalog.infrastructure.database.models.CatalogProductEntity;
 import com.clusterjam.catalog.infrastructure.database.models.CatalogReferenceEntities;
 import com.clusterjam.catalog.infrastructure.database.models.CatalogVariantEntity;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.TypedQuery;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -45,6 +50,11 @@ public class CatalogReadJpaStore implements CatalogReadStore {
             where v.productId = f.productId and v.colorId = f.colorId and v.status = :published)
         """;
 
+    private static final String PUBLISHED_VARIANTS = "select v, i.physical - i.reserved " + VARIANTS
+        + " where p.id = :product and p.status = :published and v.status = :published order by v.id";
+    private static final String PUBLISHED_VARIANTS_AFTER = "select v, i.physical - i.reserved " + VARIANTS
+        + " where p.id = :product and p.status = :published and v.status = :published and v.id > :after order by v.id";
+
     private final EntityManager entities;
 
     public CatalogReadJpaStore(EntityManager entities) {
@@ -53,25 +63,49 @@ public class CatalogReadJpaStore implements CatalogReadStore {
 
     @Override
     public List<Card> search(Filter filter, UUID after, int limit) {
-        StringBuilder where = new StringBuilder(" where p.status = :published and v.status = :published");
-        Map<String, Object> parameters = new HashMap<>();
-        parameters.put("published", Status.PUBLISHED);
-        add(where, parameters, "p.id > :after", "after", after);
+        CriteriaBuilder cb = entities.getCriteriaBuilder();
+        CriteriaQuery<Object[]> cq = cb.createQuery(Object[].class);
+        Root<CatalogVariantEntity> v = cq.from(CatalogVariantEntity.class);
+        Root<CatalogProductEntity> p = cq.from(CatalogProductEntity.class);
+        Root<CatalogInventoryEntity> i = cq.from(CatalogInventoryEntity.class);
+
+        List<Predicate> predicates = new ArrayList<>();
+        predicates.add(cb.equal(p.get("id"), v.get("productId")));
+        predicates.add(cb.equal(i.get("variantId"), v.get("id")));
+        predicates.add(cb.equal(p.get("status"), Status.PUBLISHED));
+        predicates.add(cb.equal(v.get("status"), Status.PUBLISHED));
+        if (after != null) {
+            predicates.add(cb.greaterThan(p.get("id"), after));
+        }
         if (filter.name() != null) {
             String literal = filter.name().replace("!", "!!").replace("%", "!%").replace("_", "!_");
-            add(where, parameters, "lower(p.name) like :name escape '!'", "name", "%" + literal + "%");
+            predicates.add(cb.like(cb.lower(p.get("name")), "%" + literal + "%", '!'));
         }
-        add(where, parameters, "p.typeId = :typeId", "typeId", small(filter.typeId()));
-        add(where, parameters, "v.sizeId = :sizeId", "sizeId", small(filter.sizeId()));
-        add(where, parameters, "v.colorId = :colorId", "colorId", small(filter.colorId()));
-        add(where, parameters, "v.basePriceCents >= :minPrice", "minPrice", filter.minPrice());
-        add(where, parameters, "v.basePriceCents <= :maxPrice", "maxPrice", filter.maxPrice());
+        if (filter.typeId() != null) {
+            predicates.add(cb.equal(p.get("typeId"), filter.typeId().shortValue()));
+        }
+        if (filter.sizeId() != null) {
+            predicates.add(cb.equal(v.get("sizeId"), filter.sizeId().shortValue()));
+        }
+        if (filter.colorId() != null) {
+            predicates.add(cb.equal(v.get("colorId"), filter.colorId().shortValue()));
+        }
+        if (filter.minPrice() != null) {
+            predicates.add(cb.greaterThanOrEqualTo(v.get("basePriceCents"), filter.minPrice()));
+        }
+        if (filter.maxPrice() != null) {
+            predicates.add(cb.lessThanOrEqualTo(v.get("basePriceCents"), filter.maxPrice()));
+        }
 
-        TypedQuery<Object[]> query = entities.createQuery(
-            "select p, min(v.basePriceCents), sum(i.physical - i.reserved) " + VARIANTS
-                + where + " group by p order by p.id", Object[].class);
-        parameters.forEach(query::setParameter);
-        var rows = query.setMaxResults(limit).getResultList();
+        cq.multiselect(
+            p,
+            cb.min(v.<Long>get("basePriceCents")),
+            cb.sum(cb.diff(i.<Integer>get("physical"), i.<Integer>get("reserved"))));
+        cq.where(predicates.toArray(Predicate[]::new));
+        cq.groupBy(p);
+        cq.orderBy(cb.asc(p.get("id")));
+
+        var rows = entities.createQuery(cq).setMaxResults(limit).getResultList();
         var ids = rows.stream().map(row -> ((CatalogProductEntity) row[0]).toProduct().id()).toList();
         Map<UUID, PhotoRef> covers = covers(ids);
         return rows.stream().map(row -> {
@@ -79,17 +113,6 @@ public class CatalogReadJpaStore implements CatalogReadStore {
             return new Card(product.id(), product.typeId(), product.name(), ((Number) row[1]).longValue(),
                 CatalogProducts.DEFAULT_CURRENCY, ((Number) row[2]).longValue() > 0, covers.get(product.id()));
         }).toList();
-    }
-
-    private Short small(Integer value) {
-        return value == null ? null : value.shortValue();
-    }
-
-    private void add(StringBuilder where, Map<String, Object> parameters, String clause, String name, Object value) {
-        if (value != null) {
-            where.append(" and ").append(clause);
-            parameters.put(name, value);
-        }
     }
 
     private Map<UUID, PhotoRef> covers(List<UUID> ids) {
@@ -132,11 +155,9 @@ public class CatalogReadJpaStore implements CatalogReadStore {
 
     @Override
     public List<Variant> publishedVariants(UUID productId, UUID after, int limit) {
-        String condition = after == null ? "" : " and v.id > :after";
-        var query = entities.createQuery("select v, i.physical - i.reserved " + VARIANTS + """
-             where p.id = :product and p.status = :published and v.status = :published
-            """ + condition + " order by v.id", Object[].class)
-            .setParameter("product", productId).setParameter("published", Status.PUBLISHED);
+        var query = entities.createQuery(after == null ? PUBLISHED_VARIANTS : PUBLISHED_VARIANTS_AFTER, Object[].class)
+            .setParameter("product", productId)
+            .setParameter("published", Status.PUBLISHED);
         if (after != null) {
             query.setParameter("after", after);
         }

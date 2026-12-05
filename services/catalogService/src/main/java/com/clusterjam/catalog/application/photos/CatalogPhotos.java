@@ -1,6 +1,7 @@
 package com.clusterjam.catalog.application.photos;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.UUID;
 
 public final class CatalogPhotos {
@@ -38,6 +39,29 @@ public final class CatalogPhotos {
     }
 
     public record Pixels(byte[] original, byte[] thumbnail) {
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) {
+                return true;
+            }
+            if (!(other instanceof Pixels that)) {
+                return false;
+            }
+            return Arrays.equals(original, that.original) && Arrays.equals(thumbnail, that.thumbnail);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Arrays.hashCode(original) + Arrays.hashCode(thumbnail);
+        }
+
+        @Override
+        public String toString() {
+            int originalBytes = original == null ? 0 : original.length;
+            int thumbnailBytes = thumbnail == null ? 0 : thumbnail.length;
+            return "Pixels[original=" + originalBytes + "B, thumbnail=" + thumbnailBytes + "B]";
+        }
     }
 
     public record Links(String imageUrl, String thumbnailUrl, Instant expiresAt) {

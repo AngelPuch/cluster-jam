@@ -110,6 +110,8 @@ public class HttpSecurityConfiguration {
         };
     }
 
+    // Stateless REST API authenticated exclusively via Bearer JWT / X-Api-Key headers (no session cookies).
+    @SuppressWarnings("java:S4502")
     private void base(HttpSecurity http) {
         http.csrf(AbstractHttpConfigurer::disable)
             .cors(AbstractHttpConfigurer::disable)
