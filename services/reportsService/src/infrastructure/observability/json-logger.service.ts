@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto';
 const EVENTS: Record<string, string> = {
     'reports.migrations.applied': 'Reports migrations applied.',
     'reports.migrations.failed': 'Reports migrations could not be applied.',
+    'reports.broker.connected': 'Reports consumer connected.',
+    'reports.broker.unavailable': 'Reports consumer will retry its connection.',
+    'reports.event.committed': 'Report event committed before acknowledgement.',
+    'reports.event.rejected': 'Report event sent to the broker dead-letter queue.',
     'service.started': 'Reports service started.',
     'service.failed': 'Reports service could not start.',
     'http.request.completed': 'HTTP request completed.',

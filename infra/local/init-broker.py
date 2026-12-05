@@ -44,6 +44,8 @@ CLASSIC_QUEUES = (
     "payments.commands.v1",
     "payments.commands.v1.dlq",
     "orders.checkout.v1",
+    "reports.payments.v1",
+    "reports.payments.v1.dlq",
 )
 
 QUORUM_QUEUES: dict[str, dict[str, object]] = {
@@ -73,6 +75,7 @@ QUORUM_QUEUES: dict[str, dict[str, object]] = {
 }
 
 DLQ_POLICIES = (
+    ("reports-payments-dlq", r"^reports\.payments\.v1$", "reports.payments.v1"),
     (
         "catalog-reservations-dlq",
         r"^catalog\.commands\.v1$",
@@ -86,6 +89,9 @@ DLQ_POLICIES = (
 )
 
 BINDINGS = (
+    ("payments.events", "reports.payments.v1", "payments.payment.succeeded.v1"),
+    ("payments.events", "reports.payments.v1", "payments.refund.succeeded.v1"),
+    ("clusterjam.dlx", "reports.payments.v1.dlq", "reports.payments.v1"),
     # Auth -> Profile (con retries y DLQ)
     (
         "identity.events",
@@ -128,31 +134,43 @@ BINDINGS = (
     (
         "catalog.events",
         "orders.checkout.v1",
+    "reports.payments.v1",
+    "reports.payments.v1.dlq",
         "catalog.inventory.reservation-created.v1",
     ),
     (
         "catalog.events",
         "orders.checkout.v1",
+    "reports.payments.v1",
+    "reports.payments.v1.dlq",
         "catalog.inventory.reservation-rejected.v1",
     ),
     (
         "catalog.events",
         "orders.checkout.v1",
+    "reports.payments.v1",
+    "reports.payments.v1.dlq",
         "catalog.inventory.reservation-confirmed.v1",
     ),
     (
         "catalog.events",
         "orders.checkout.v1",
+    "reports.payments.v1",
+    "reports.payments.v1.dlq",
         "catalog.inventory.reservation-released.v1",
     ),
     (
         "catalog.events",
         "orders.checkout.v1",
+    "reports.payments.v1",
+    "reports.payments.v1.dlq",
         "catalog.inventory.reservation-expired.v1",
     ),
     (
         "catalog.events",
         "orders.checkout.v1",
+    "reports.payments.v1",
+    "reports.payments.v1.dlq",
         "catalog.inventory.stock-consumed.v1",
     ),
     ("clusterjam.dlx", "catalog.commands.v1.dlq", "catalog.commands.v1"),
@@ -177,6 +195,8 @@ BINDINGS = (
     (
         "payments.events",
         "orders.checkout.v1",
+    "reports.payments.v1",
+    "reports.payments.v1.dlq",
         "payments.payment.not-completed.v1",
     ),
     ("payments.events", "orders.checkout.v1", "payments.refund.succeeded.v1"),
@@ -184,6 +204,7 @@ BINDINGS = (
 )
 
 SERVICE_ACCOUNTS = (
+    ("reports-consumer", "RABBITMQ_REPORTS_PASSWORD", "^$", "^$", r"^reports\.payments\.v1$"),
     (
         "auth-publisher",
         "RABBITMQ_AUTH_PASSWORD",

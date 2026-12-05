@@ -57,7 +57,7 @@ done
 
 echo "=== 3. Colas y politicas DLQ ==="
 for q in profile.identity.user-registered.v1 catalog.commands.v1 catalog.commands.v1.dlq \
-         payments.commands.v1 payments.commands.v1.dlq orders.checkout.v1; do
+         payments.commands.v1 payments.commands.v1.dlq orders.checkout.v1 reports.payments.v1 reports.payments.v1.dlq; do
   api_put "/queues/${VHOST}/${q}" '{"durable":true,"auto_delete":false,"arguments":{}}'
 done
 
@@ -136,3 +136,17 @@ api_put "/permissions/${VHOST}/payments-consumer" \
   '{"configure":"^$","write":"^payments\\.events$","read":"^payments\\.commands\\.v1$"}'
 
 echo "=== Topologia de RabbitMQ lista en vhost ${VHOST} ==="
+
+# Payments -> Reports: independent read-only consumer.
+api_put "/policies/${VHOST}/reports-payments-dlq" \
+  '{"pattern":"^reports\\.payments\\.v1$","apply-to":"queues","priority":1,"definition":{"dead-letter-exchange":"clusterjam.dlx","dead-letter-routing-key":"reports.payments.v1"}}'
+for key in payments.payment.succeeded.v1 payments.refund.succeeded.v1; do
+  api_post "/bindings/${VHOST}/e/payments.events/q/reports.payments.v1" \
+    "{\"routing_key\":\"${key}\",\"arguments\":{}}"
+done
+api_post "/bindings/${VHOST}/e/clusterjam.dlx/q/reports.payments.v1.dlq" \
+  '{"routing_key":"reports.payments.v1","arguments":{}}'
+api_put "/users/reports-consumer" \
+  "{\"password\":\"${RABBITMQ_REPORTS_PASSWORD:?Set RABBITMQ_REPORTS_PASSWORD}\",\"tags\":\"\"}"
+api_put "/permissions/${VHOST}/reports-consumer" \
+  '{"configure":"^$","write":"^$","read":"^reports\\.payments\\.v1$"}'
