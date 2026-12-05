@@ -1,0 +1,9 @@
+**
+!services/
+!services/reportsService/
+!services/reportsService/package.json
+!services/reportsService/package-lock.json
+!services/reportsService/nest-cli.json
+!services/reportsService/tsconfig*.json
+!services/reportsService/src/
+!services/reportsService/src/**
