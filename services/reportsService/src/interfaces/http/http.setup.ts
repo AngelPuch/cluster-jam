@@ -27,10 +27,12 @@ export function configureHttpApplication(app: INestApplication): void {
         });
         next();
     });
-    app.setGlobalPrefix('api/v1', { exclude: ['health/live'] });
+    app.setGlobalPrefix('api/v1', { exclude: ['health/live', 'health/ready'] });
     const config = new DocumentBuilder()
         .setTitle('Cluster JAM Reports Service')
-        .setDescription('Service bootstrap. Administrative reports and event projections are not implemented yet.')
+        .setDescription(
+            'PostgreSQL health and migration readiness. Event ingestion and administrative report queries follow separately.',
+        )
         .setVersion('0.0.1')
         .build();
     SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, config), { jsonDocumentUrl: '/openapi.json' });

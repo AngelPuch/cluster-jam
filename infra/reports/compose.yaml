@@ -1,0 +1,29 @@
+name: cluster-jam-reports
+
+services:
+    db-reports:
+        image: postgres:17.11-bookworm@sha256:858bb5e98eed02eb8cafbcdc007f9a65d1b613972028944a8ec2133ccaf80d27
+        environment:
+            POSTGRES_DB: ${DB_NAME:-reports_db}
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: ${REPORTS_POSTGRES_ADMIN_PASSWORD:?Set REPORTS_POSTGRES_ADMIN_PASSWORD}
+            DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+            REPORTS_MIGRATION_PASSWORD: ${REPORTS_MIGRATION_PASSWORD:?Set REPORTS_MIGRATION_PASSWORD}
+        ports:
+            - "127.0.0.1:${DB_PORT:-5439}:5432"
+        volumes:
+            - reports-data:/var/lib/postgresql/data
+            - ../postgres/001-bootstrap-reports.sql:/docker-entrypoint-initdb.d/001-bootstrap.sql:ro
+        networks: [reports-db]
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U postgres -d \"$$POSTGRES_DB\""]
+            interval: 5s
+            timeout: 3s
+            retries: 12
+        restart: unless-stopped
+
+networks:
+    reports-db:
+
+volumes:
+    reports-data:

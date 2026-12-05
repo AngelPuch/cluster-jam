@@ -2,6 +2,8 @@ import { Injectable, type LoggerService } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
 const EVENTS: Record<string, string> = {
+    'reports.migrations.applied': 'Reports migrations applied.',
+    'reports.migrations.failed': 'Reports migrations could not be applied.',
     'service.started': 'Reports service started.',
     'service.failed': 'Reports service could not start.',
     'http.request.completed': 'HTTP request completed.',
