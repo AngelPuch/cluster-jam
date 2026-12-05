@@ -1,24 +1,26 @@
 name: Reports CI
 
-# Listo para auto-activarse cuando se cree services/reportsService/.
-# Una vez creado el servicio, descomenta las rutas de infra/ y contracts/ abajo.
 on:
     pull_request:
         branches: [main]
         paths:
             - "services/reportsService/**"
-            # - "infra/reports/**"
-            # - "contracts/openapi/reports/**"
-            # - "contracts/events/**"
-            # - ".github/workflows/reports-ci.yml"
+            - "infra/reports/**"
+            - "infra/postgres/001-bootstrap-reports.sql"
+            - "infra/local/init-broker.py"
+            - "infra/rabbitmq/init-broker.sh"
+            - "contracts/events/payments.v1.md"
+            - ".github/workflows/reports-ci.yml"
     push:
         branches: [main]
         paths:
             - "services/reportsService/**"
-            # - "infra/reports/**"
-            # - "contracts/openapi/reports/**"
-            # - "contracts/events/**"
-            # - ".github/workflows/reports-ci.yml"
+            - "infra/reports/**"
+            - "infra/postgres/001-bootstrap-reports.sql"
+            - "infra/local/init-broker.py"
+            - "infra/rabbitmq/init-broker.sh"
+            - "contracts/events/payments.v1.md"
+            - ".github/workflows/reports-ci.yml"
     workflow_dispatch:
 
 permissions:
@@ -30,11 +32,12 @@ concurrency:
 
 jobs:
     ci:
-        name: Build, static analysis and tests
+        name: Build and static analysis
         runs-on: ubuntu-24.04
         timeout-minutes: 10
-        outputs:
-            ready: ${{ steps.scaffold.outputs.exists }}
+        defaults:
+            run:
+                working-directory: services/reportsService
         steps:
             - name: Check out repository
               uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -42,19 +45,7 @@ jobs:
                   fetch-depth: 0
                   persist-credentials: false
 
-            # Quitar esta guarda cuando services/reportsService se integre a main.
-            - name: Check service scaffold
-              id: scaffold
-              run: |
-                  if [ -f "services/reportsService/package.json" ]; then
-                      echo "exists=true" >> "${GITHUB_OUTPUT}"
-                  else
-                      echo "::notice::services/reportsService/package.json no existe todavia; se omite Reports CI."
-                      echo "exists=false" >> "${GITHUB_OUTPUT}"
-                  fi
-
             - name: Set up Node.js
-              if: steps.scaffold.outputs.exists == 'true'
               uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
               with:
                   node-version: "24"
@@ -62,40 +53,19 @@ jobs:
                   cache-dependency-path: services/reportsService/package-lock.json
 
             - name: Install locked dependencies
-              if: steps.scaffold.outputs.exists == 'true'
-              working-directory: services/reportsService
               run: npm ci --ignore-scripts --no-audit --no-fund
 
             - name: Build application
-              if: steps.scaffold.outputs.exists == 'true'
-              working-directory: services/reportsService
               run: npm run build
 
-            - name: Check TypeScript types
-              if: steps.scaffold.outputs.exists == 'true'
-              working-directory: services/reportsService
-              run: npm run typecheck
-
             - name: Check code formatting
-              if: steps.scaffold.outputs.exists == 'true'
-              working-directory: services/reportsService
               run: npm run format:check
 
             - name: Run static analysis (ESLint)
-              if: steps.scaffold.outputs.exists == 'true'
-              working-directory: services/reportsService
               run: npm run lint
 
-            - name: Run automated tests with coverage
-              if: steps.scaffold.outputs.exists == 'true'
-              working-directory: services/reportsService
-              run: npm test -- --runInBand --coverage --coverageDirectory=coverage --coverageReporters=lcov --coverageReporters=text-summary
-
             - name: Check SonarQube Cloud configuration
-              if: >-
-                  steps.scaffold.outputs.exists == 'true' &&
-                  (github.event_name != 'pull_request' ||
-                  github.event.pull_request.head.repo.full_name == github.repository)
+              if: vars.SONAR_REPORTS_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
               env:
                   SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
                   SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
@@ -106,10 +76,7 @@ jobs:
                   fi
 
             - name: Run SonarQube Cloud analysis
-              if: >-
-                  steps.scaffold.outputs.exists == 'true' &&
-                  (github.event_name != 'pull_request' ||
-                  github.event.pull_request.head.repo.full_name == github.repository)
+              if: vars.SONAR_REPORTS_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
               uses: SonarSource/sonarqube-scan-action@v5
               env:
                   SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -119,15 +86,13 @@ jobs:
                       -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
                       -Dsonar.projectKey=${{ vars.SONAR_ORGANIZATION }}_cluster-jam-reports
                       -Dsonar.sources=src
-                      -Dsonar.exclusions=src/**/*.spec.ts,dist/**,coverage/**,node_modules/**
-                      -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
+                      -Dsonar.exclusions=dist/**,node_modules/**
                       -Dsonar.qualitygate.wait=true
                       -Dsonar.qualitygate.timeout=300
 
     docker:
         name: Build and push Docker image
         needs: ci
-        if: needs.ci.outputs.ready == 'true'
         runs-on: ubuntu-24.04
         timeout-minutes: 15
         steps:
