@@ -1,6 +1,7 @@
 package com.clusterjam.catalog.unit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,6 +54,18 @@ class CatalogImageProcessorUnitTest {
         assertEquals(1, original.getHeight());
         assertEquals(320, thumb.getWidth());
         assertEquals(1, thumb.getHeight());
+    }
+
+    @Test
+    void comparesPixelsByArrayContentAndFormatsSummaryInToString() {
+        Pixels first = new Pixels(new byte[]{1, 2, 3}, new byte[]{4, 5});
+        Pixels sameContent = new Pixels(new byte[]{1, 2, 3}, new byte[]{4, 5});
+        Pixels different = new Pixels(new byte[]{1, 2, 9}, new byte[]{4, 5});
+
+        assertEquals(first, sameContent);
+        assertEquals(first.hashCode(), sameContent.hashCode());
+        assertNotEquals(first, different);
+        assertEquals("Pixels[original=3B, thumbnail=2B]", first.toString());
     }
 
     @Test
