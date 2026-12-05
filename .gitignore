@@ -56,5 +56,6 @@ infra/certs/*.pem
 /services/personalizationService/**/.mypy_cache/
 /services/personalizationService/**/.coverage
 /services/personalizationService/**/.coverage.*
+/services/personalizationService/coverage.xml
 /services/personalizationService/**/htmlcov/
 /services/personalizationService/**/*.egg-info/
