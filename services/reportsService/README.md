@@ -29,3 +29,7 @@ CI builds, lints and checks formatting without running automated tests or
 starting dependency containers. Pull requests build the image; pushes to
 `main` also publish `<DOCKERHUB_USERNAME>/cluster-jam-reports` with `latest`
 and commit SHA tags, using `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets.
+
+The pipeline also dispatches published image digests to cluster-jam-deploy. Set
+SONAR_REPORTS_ENABLED=true after provisioning its Sonar project and credentials;
+that optional analysis does not run tests or generate a coverage report.

@@ -42,7 +42,7 @@ services:
         logging: *logging
 
     personalization-migrate:
-        image: angelph/cluster-jam-personalization:${IMAGE_TAG:-latest}
+        image: ${PERSONALIZATION_IMAGE:-angelph/cluster-jam-personalization:latest}
         container_name: cluster-jam-personalization-migrate
         command: ["python", "-m", "personalization.infrastructure.database.migrate", "upgrade"]
         environment:
@@ -67,7 +67,7 @@ services:
         logging: *logging
 
     personalization:
-        image: angelph/cluster-jam-personalization:${IMAGE_TAG:-latest}
+        image: ${PERSONALIZATION_IMAGE:-angelph/cluster-jam-personalization:latest}
         container_name: cluster-jam-personalization
         environment:
             APP_ENV: production
@@ -92,9 +92,9 @@ services:
         ports:
             - "8441:8080"
         volumes:
-            - ../certs/personalization.crt:/certs/personalization.crt:ro
-            - ../certs/personalization.key:/certs/personalization.key:ro
-            - ../certs/ca.crt:/certs/ca.crt:ro
+            - ${CERTS_DIR:-../certs}/personalization.crt:/certs/personalization.crt:ro
+            - ${CERTS_DIR:-../certs}/personalization.key:/certs/personalization.key:ro
+            - ${CERTS_DIR:-../certs}/ca.crt:/certs/ca.crt:ro
         depends_on:
             db-personalizacion:
                 condition: service_healthy
@@ -116,7 +116,7 @@ services:
         logging: *logging
 
     personalization-worker:
-        image: angelph/cluster-jam-personalization:${IMAGE_TAG:-latest}
+        image: ${PERSONALIZATION_IMAGE:-angelph/cluster-jam-personalization:latest}
         container_name: cluster-jam-personalization-worker
         command: ["python", "-m", "personalization.interfaces.workers.images"]
         environment:
@@ -158,7 +158,7 @@ services:
         logging: *logging
 
     personalization-grpc:
-        image: angelph/cluster-jam-personalization:${IMAGE_TAG:-latest}
+        image: ${PERSONALIZATION_IMAGE:-angelph/cluster-jam-personalization:latest}
         container_name: cluster-jam-personalization-grpc
         command: ["python", "-m", "personalization.interfaces.grpc.server"]
         environment:
@@ -178,9 +178,9 @@ services:
             GRPC_TLS_KEY_FILE: /certs/personalization-grpc.key
             GRPC_TLS_CA_FILE: /certs/ca.crt
         volumes:
-            - ../certs/personalization-grpc.crt:/certs/personalization-grpc.crt:ro
-            - ../certs/personalization-grpc.key:/certs/personalization-grpc.key:ro
-            - ../certs/ca.crt:/certs/ca.crt:ro
+            - ${CERTS_DIR:-../certs}/personalization-grpc.crt:/certs/personalization-grpc.crt:ro
+            - ${CERTS_DIR:-../certs}/personalization-grpc.key:/certs/personalization-grpc.key:ro
+            - ${CERTS_DIR:-../certs}/ca.crt:/certs/ca.crt:ro
         expose:
             - "50051"
         depends_on:
@@ -231,7 +231,7 @@ services:
         logging: *logging
 
     payments-migrate:
-        image: angelph/cluster-jam-payments:${IMAGE_TAG:-latest}
+        image: ${PAYMENTS_IMAGE:-angelph/cluster-jam-payments:latest}
         container_name: cluster-jam-payments-migrate
         command: ["node", "dist/commands/migrate.js"]
         environment:
@@ -258,7 +258,7 @@ services:
         logging: *logging
 
     payments:
-        image: angelph/cluster-jam-payments:${IMAGE_TAG:-latest}
+        image: ${PAYMENTS_IMAGE:-angelph/cluster-jam-payments:latest}
         container_name: cluster-jam-payments
         environment:
             NODE_ENV: production
@@ -286,9 +286,9 @@ services:
         ports:
             - "8442:8080"
         volumes:
-            - ../certs/payments.crt:/certs/payments.crt:ro
-            - ../certs/payments.key:/certs/payments.key:ro
-            - ../certs/ca.crt:/certs/ca.crt:ro
+            - ${CERTS_DIR:-../certs}/payments.crt:/certs/payments.crt:ro
+            - ${CERTS_DIR:-../certs}/payments.key:/certs/payments.key:ro
+            - ${CERTS_DIR:-../certs}/ca.crt:/certs/ca.crt:ro
         depends_on:
             db-pagos:
                 condition: service_healthy
@@ -320,7 +320,7 @@ services:
     #     pids_limit: 128
     #
     # orders:
-    #     image: angelph/cluster-jam-orders:${IMAGE_TAG:-latest}
+    #     image: ${ORDERS_IMAGE:-angelph/cluster-jam-orders:latest}
     #     container_name: cluster-jam-orders
     #     environment:
     #         HTTP_PORT: "8080"
@@ -337,11 +337,11 @@ services:
     #     ports:
     #         - "8443:8080"
     #     volumes:
-    #         - ../certs/orders.crt:/certs/orders.crt:ro
-    #         - ../certs/orders.key:/certs/orders.key:ro
-    #         - ../certs/orders-client.crt:/certs/orders-client.crt:ro
-    #         - ../certs/orders-client.key:/certs/orders-client.key:ro
-    #         - ../certs/ca.crt:/certs/ca.crt:ro
+    #         - ${CERTS_DIR:-../certs}/orders.crt:/certs/orders.crt:ro
+    #         - ${CERTS_DIR:-../certs}/orders.key:/certs/orders.key:ro
+    #         - ${CERTS_DIR:-../certs}/orders-client.crt:/certs/orders-client.crt:ro
+    #         - ${CERTS_DIR:-../certs}/orders-client.key:/certs/orders-client.key:ro
+    #         - ${CERTS_DIR:-../certs}/ca.crt:/certs/ca.crt:ro
     #     networks: [backend-b, orders-db]
     #     mem_limit: 896m
     #     cpus: 1.5

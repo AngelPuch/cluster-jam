@@ -27,11 +27,11 @@ services:
         volumes:
             - ../nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
             - ../nginx/mtls-proxy.conf:/etc/nginx/mtls-proxy.conf:ro
-            - ../certs/nginx.crt:/certs/nginx.crt:ro
-            - ../certs/nginx.key:/certs/nginx.key:ro
-            - ../certs/nginx-client.crt:/certs/nginx-client.crt:ro
-            - ../certs/nginx-client.key:/certs/nginx-client.key:ro
-            - ../certs/ca.crt:/certs/ca.crt:ro
+            - ${CERTS_DIR:-../certs}/nginx.crt:/certs/nginx.crt:ro
+            - ${CERTS_DIR:-../certs}/nginx.key:/certs/nginx.key:ro
+            - ${CERTS_DIR:-../certs}/nginx-client.crt:/certs/nginx-client.crt:ro
+            - ${CERTS_DIR:-../certs}/nginx-client.key:/certs/nginx-client.key:ro
+            - ${CERTS_DIR:-../certs}/ca.crt:/certs/ca.crt:ro
         depends_on:
             - auth
             - profile
@@ -57,9 +57,9 @@ services:
             - "127.0.0.1:15672:15672"
         volumes:
             - ../rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
-            - ../certs/ca.crt:/certs/ca.crt:ro
-            - ../certs/rabbitmq.crt:/certs/rabbitmq.crt:ro
-            - ../certs/rabbitmq.key:/certs/rabbitmq.key:ro
+            - ${CERTS_DIR:-../certs}/ca.crt:/certs/ca.crt:ro
+            - ${CERTS_DIR:-../certs}/rabbitmq.crt:/certs/rabbitmq.crt:ro
+            - ${CERTS_DIR:-../certs}/rabbitmq.key:/certs/rabbitmq.key:ro
             - rabbitmq-data:/var/lib/rabbitmq
         networks:
             - backend-a
@@ -77,7 +77,7 @@ services:
 
     # --- Auth Service (sin PostgreSQL local; usa Supabase Auth + Outbox Cloud) ---
     auth:
-        image: angelph/cluster-jam-auth:${IMAGE_TAG:-latest}
+        image: ${AUTH_IMAGE:-angelph/cluster-jam-auth:latest}
         container_name: cluster-jam-auth
         environment:
             NODE_ENV: production
@@ -97,10 +97,10 @@ services:
             TLS_KEY_FILE: /certs/auth.key
             TLS_CA_FILE: /certs/ca.crt
         volumes:
-            - ../certs/auth.crt:/certs/auth.crt:ro
-            - ../certs/auth.key:/certs/auth.key:ro
-            - ../certs/ca.crt:/certs/ca.crt:ro
-            - ../certs/supabase-ca.crt:/certs/supabase-ca.crt:ro
+            - ${CERTS_DIR:-../certs}/auth.crt:/certs/auth.crt:ro
+            - ${CERTS_DIR:-../certs}/auth.key:/certs/auth.key:ro
+            - ${CERTS_DIR:-../certs}/ca.crt:/certs/ca.crt:ro
+            - ${CERTS_DIR:-../certs}/supabase-ca.crt:/certs/supabase-ca.crt:ro
         expose:
             - "8080"
         depends_on:
@@ -148,7 +148,7 @@ services:
         logging: *logging
 
     profile-migrate:
-        image: angelph/cluster-jam-profile:${IMAGE_TAG:-latest}
+        image: ${PROFILE_IMAGE:-angelph/cluster-jam-profile:latest}
         container_name: cluster-jam-profile-migrate
         command: ["node", "dist/commands/profile-migrate.command.js"]
         environment:
@@ -174,7 +174,7 @@ services:
         logging: *logging
 
     profile:
-        image: angelph/cluster-jam-profile:${IMAGE_TAG:-latest}
+        image: ${PROFILE_IMAGE:-angelph/cluster-jam-profile:latest}
         container_name: cluster-jam-profile
         environment:
             NODE_ENV: production
@@ -196,9 +196,9 @@ services:
             TLS_KEY_FILE: /certs/profile.key
             TLS_CA_FILE: /certs/ca.crt
         volumes:
-            - ../certs/profile.crt:/certs/profile.crt:ro
-            - ../certs/profile.key:/certs/profile.key:ro
-            - ../certs/ca.crt:/certs/ca.crt:ro
+            - ${CERTS_DIR:-../certs}/profile.crt:/certs/profile.crt:ro
+            - ${CERTS_DIR:-../certs}/profile.key:/certs/profile.key:ro
+            - ${CERTS_DIR:-../certs}/ca.crt:/certs/ca.crt:ro
         expose:
             - "8080"
         depends_on:
@@ -276,7 +276,7 @@ services:
         logging: *logging
 
     catalog:
-        image: angelph/cluster-jam-catalog:${IMAGE_TAG:-latest}
+        image: ${CATALOG_IMAGE:-angelph/cluster-jam-catalog:latest}
         container_name: cluster-jam-catalog
         environment:
             APP_ENV: production
@@ -307,9 +307,9 @@ services:
             TLS_CA_FILE: /certs/ca.crt
             RABBITMQ_CA_FILE: /certs/ca.crt
         volumes:
-            - ../certs/catalog.crt:/certs/catalog.crt:ro
-            - ../certs/catalog.key:/certs/catalog.key:ro
-            - ../certs/ca.crt:/certs/ca.crt:ro
+            - ${CERTS_DIR:-../certs}/catalog.crt:/certs/catalog.crt:ro
+            - ${CERTS_DIR:-../certs}/catalog.key:/certs/catalog.key:ro
+            - ${CERTS_DIR:-../certs}/ca.crt:/certs/ca.crt:ro
         expose:
             - "8080"
         ports:
@@ -348,7 +348,7 @@ services:
     #     pids_limit: 128
     #
     # reports:
-    #     image: angelph/cluster-jam-reports:${IMAGE_TAG:-latest}
+    #     image: ${REPORTS_IMAGE:-angelph/cluster-jam-reports:latest}
     #     container_name: cluster-jam-reports
     #     environment:
     #         HTTP_PORT: "8080"
@@ -356,9 +356,9 @@ services:
     #         TLS_KEY_FILE: /certs/reports.key
     #         TLS_CA_FILE: /certs/ca.crt
     #     volumes:
-    #         - ../certs/reports.crt:/certs/reports.crt:ro
-    #         - ../certs/reports.key:/certs/reports.key:ro
-    #         - ../certs/ca.crt:/certs/ca.crt:ro
+    #         - ${CERTS_DIR:-../certs}/reports.crt:/certs/reports.crt:ro
+    #         - ${CERTS_DIR:-../certs}/reports.key:/certs/reports.key:ro
+    #         - ${CERTS_DIR:-../certs}/ca.crt:/certs/ca.crt:ro
     #     expose: ["8080"]
     #     networks: [backend-a, reports-db]
     #     mem_limit: 384m

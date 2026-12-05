@@ -38,6 +38,7 @@ jobs:
             - name: Check out repository
               uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
               with:
+                  fetch-depth: 0
                   persist-credentials: false
 
             - name: Set up JDK 21
@@ -59,6 +60,26 @@ jobs:
 
             - name: Run automated tests (unit, integration and component)
               run: ./mvnw -B verify
+
+            - name: Run SonarQube Cloud analysis
+              if: >-
+                  github.event_name != 'pull_request' ||
+                  github.event.pull_request.head.repo.full_name == github.repository
+              env:
+                  SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+                  SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+              run: |
+                  if [ -z "${SONAR_TOKEN}" ] || [ -z "${SONAR_ORGANIZATION}" ]; then
+                      echo "::error::Missing SONAR_TOKEN secret or SONAR_ORGANIZATION variable."
+                      exit 1
+                  fi
+                  ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.3.0.6276:sonar \
+                      -Dsonar.host.url=https://sonarcloud.io \
+                      -Dsonar.organization="${SONAR_ORGANIZATION}" \
+                      -Dsonar.projectKey="${SONAR_ORGANIZATION}_cluster-jam-catalog" \
+                      -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml \
+                      -Dsonar.qualitygate.wait=true \
+                      -Dsonar.qualitygate.timeout=300
 
     docker:
         name: Build and push Docker image
@@ -104,6 +125,7 @@ jobs:
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
 
             - name: Build and push image
+              id: build
               uses: docker/build-push-action@v6
               with:
                   context: services/catalogService
@@ -115,3 +137,28 @@ jobs:
                       VCS_REF=${{ github.sha }}
                   cache-from: type=gha,scope=catalog
                   cache-to: type=gha,mode=max,scope=catalog
+
+            - name: Dispatch image version to cluster-jam-deploy
+              if: steps.meta.outputs.push == 'true'
+              env:
+                  DEPLOY_DISPATCH_TOKEN: ${{ secrets.DEPLOY_DISPATCH_TOKEN }}
+                  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+                  IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+                  SOURCE_SHA: ${{ github.sha }}
+              run: |
+                  if [ -z "${DEPLOY_DISPATCH_TOKEN}" ]; then
+                      echo "::error::Missing required secret DEPLOY_DISPATCH_TOKEN for push to main."
+                      exit 1
+                  fi
+                  if [ -z "${IMAGE_DIGEST}" ]; then
+                      echo "::error::Docker build did not return an image digest."
+                      exit 1
+                  fi
+                  IMAGE_REF="${DOCKERHUB_USERNAME}/cluster-jam-catalog@${IMAGE_DIGEST}"
+                  echo "Dispatching catalog=${IMAGE_REF}"
+                  curl -fsSL -X POST \
+                      -H "Accept: application/vnd.github+json" \
+                      -H "Authorization: Bearer ${DEPLOY_DISPATCH_TOKEN}" \
+                      -H "X-GitHub-Api-Version: 2022-11-28" \
+                      "https://api.github.com/repos/AngelPuch/cluster-jam-deploy/actions/workflows/deploy.yml/dispatches" \
+                      -d "{\"ref\":\"main\",\"inputs\":{\"service\":\"catalog\",\"image_ref\":\"${IMAGE_REF}\",\"source_sha\":\"${SOURCE_SHA}\"}}"

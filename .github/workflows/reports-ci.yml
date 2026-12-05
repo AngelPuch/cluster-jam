@@ -5,11 +5,21 @@ on:
         branches: [main]
         paths:
             - "services/reportsService/**"
+            - "infra/reports/**"
+            - "infra/postgres/001-bootstrap-reports.sql"
+            - "infra/local/init-broker.py"
+            - "infra/rabbitmq/init-broker.sh"
+            - "contracts/events/payments.v1.md"
             - ".github/workflows/reports-ci.yml"
     push:
         branches: [main]
         paths:
             - "services/reportsService/**"
+            - "infra/reports/**"
+            - "infra/postgres/001-bootstrap-reports.sql"
+            - "infra/local/init-broker.py"
+            - "infra/rabbitmq/init-broker.sh"
+            - "contracts/events/payments.v1.md"
             - ".github/workflows/reports-ci.yml"
     workflow_dispatch:
 
@@ -32,6 +42,7 @@ jobs:
             - name: Check out repository
               uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
               with:
+                  fetch-depth: 0
                   persist-credentials: false
 
             - name: Set up Node.js
@@ -52,6 +63,32 @@ jobs:
 
             - name: Run static analysis (ESLint)
               run: npm run lint
+
+            - name: Check SonarQube Cloud configuration
+              if: vars.SONAR_REPORTS_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+              env:
+                  SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+                  SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+              run: |
+                  if [ -z "${SONAR_TOKEN}" ] || [ -z "${SONAR_ORGANIZATION}" ]; then
+                      echo "::error::Missing SONAR_TOKEN secret or SONAR_ORGANIZATION variable."
+                      exit 1
+                  fi
+
+            - name: Run SonarQube Cloud analysis
+              if: vars.SONAR_REPORTS_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+              uses: SonarSource/sonarqube-scan-action@v5
+              env:
+                  SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+              with:
+                  projectBaseDir: services/reportsService
+                  args: >
+                      -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+                      -Dsonar.projectKey=${{ vars.SONAR_ORGANIZATION }}_cluster-jam-reports
+                      -Dsonar.sources=src
+                      -Dsonar.exclusions=dist/**,node_modules/**
+                      -Dsonar.qualitygate.wait=true
+                      -Dsonar.qualitygate.timeout=300
 
     docker:
         name: Build and push Docker image
@@ -97,6 +134,7 @@ jobs:
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
 
             - name: Build and push image
+              id: build
               uses: docker/build-push-action@v6
               with:
                   context: .
@@ -105,3 +143,28 @@ jobs:
                   tags: ${{ steps.meta.outputs.tags }}
                   cache-from: type=gha,scope=reports
                   cache-to: type=gha,mode=max,scope=reports
+
+            - name: Dispatch image version to cluster-jam-deploy
+              if: steps.meta.outputs.push == 'true'
+              env:
+                  DEPLOY_DISPATCH_TOKEN: ${{ secrets.DEPLOY_DISPATCH_TOKEN }}
+                  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+                  IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+                  SOURCE_SHA: ${{ github.sha }}
+              run: |
+                  if [ -z "${DEPLOY_DISPATCH_TOKEN}" ]; then
+                      echo "::error::Missing required secret DEPLOY_DISPATCH_TOKEN for push to main."
+                      exit 1
+                  fi
+                  if [ -z "${IMAGE_DIGEST}" ]; then
+                      echo "::error::Docker build did not return an image digest."
+                      exit 1
+                  fi
+                  IMAGE_REF="${DOCKERHUB_USERNAME}/cluster-jam-reports@${IMAGE_DIGEST}"
+                  echo "Dispatching reports=${IMAGE_REF}"
+                  curl -fsSL -X POST \
+                      -H "Accept: application/vnd.github+json" \
+                      -H "Authorization: Bearer ${DEPLOY_DISPATCH_TOKEN}" \
+                      -H "X-GitHub-Api-Version: 2022-11-28" \
+                      "https://api.github.com/repos/AngelPuch/cluster-jam-deploy/actions/workflows/deploy.yml/dispatches" \
+                      -d "{\"ref\":\"main\",\"inputs\":{\"service\":\"reports\",\"image_ref\":\"${IMAGE_REF}\",\"source_sha\":\"${SOURCE_SHA}\"}}"
