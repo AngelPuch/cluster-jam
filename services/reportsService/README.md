@@ -1,35 +1,45 @@
 # Reports Service
 
-NestJS service for RF31/RF32 and CU-10: administrative sales, refunds, order
-states and best-selling garments. This first increment provides HTTP startup,
-configuration, safe JSON logs, OpenAPI and a container image. PostgreSQL
-projections, RabbitMQ consumers and authenticated report queries follow in
-separate increments; no business report endpoint is exposed yet.
+NestJS/TypeORM service for RF31/RF32 and CU-10. It owns a PostgreSQL read model
+for administrative sales and refunds. Event consumers and report queries follow
+in separate increments; this version exposes health and OpenAPI only.
 
-## Local development
+## Run locally
 
-Use Node.js 22+ from this directory:
+Use Node.js 22+ and Docker Compose from this directory:
 
 ```powershell
 npm ci --ignore-scripts --no-audit --no-fund
 Copy-Item .env.example .env
+# Set three distinct local database passwords in .env.
+docker compose --env-file .env -f ../../infra/reports/compose.yaml up -d --wait
+npm run migration:run
 npm run start:dev
 ```
 
-- `http://localhost:8087/health/live`: HTTP liveness only.
-- `http://localhost:8087/docs`: Swagger UI.
-- `http://localhost:8087/openapi.json`: implemented contract.
+Local URLs: `http://localhost:8087/health/live`, `/health/ready`, `/docs` and
+`/openapi.json`. Liveness does not depend on PostgreSQL; readiness returns 503
+until the required migration is present. Readiness does not yet assess event lag.
+Migrations use `migrator_reports`; the API uses the restricted `app_reports` role.
+Database synchronization and automatic migrations at API startup are disabled.
 
-No database or broker is required for this bootstrap. Staging/production
-require the three TLS files in `.env.example` and the gateway client certificate.
+## Read model
+
+`payment_facts` and `refund_facts` store confirmed MXN amounts in integer cents,
+order/payment IDs, source message IDs and confirmation/processing timestamps.
+`confirmed_at` will use the success event's `occurredAt`; it is not an independent
+Stripe timestamp. Refunds can arrive before payments, so the two local fact
+tables have no foreign key between them. `reports_inbox` provides a transactional
+deduplication key for the forthcoming consumer. No other service database is read.
+Orders states, order lines and cancelled-order filtering await its event contract.
 
 ## Pipeline
 
-CI builds, lints and checks formatting without running automated tests or
-starting dependency containers. Pull requests build the image; pushes to
-`main` also publish `<DOCKERHUB_USERNAME>/cluster-jam-reports` with `latest`
-and commit SHA tags, using `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets.
+CI compiles, checks formatting and runs ESLint, without automated tests or
+database/broker containers. PRs build the image; pushes to `main` also publish
+`<DOCKERHUB_USERNAME>/cluster-jam-reports` with `latest` and commit SHA tags using
+`DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets. Staging/production require
+verified PostgreSQL TLS and the three gateway mTLS files from `.env.example`.
 
-The pipeline also dispatches published image digests to cluster-jam-deploy. Set
-SONAR_REPORTS_ENABLED=true after provisioning its Sonar project and credentials;
-that optional analysis does not run tests or generate a coverage report.
+The pipeline dispatches published image digests to cluster-jam-deploy. Enable
+SONAR_REPORTS_ENABLED after provisioning its Sonar project; CI does not run tests.
