@@ -1,8 +1,7 @@
 # Reports Service
 
 NestJS/TypeORM service for RF31/RF32 and CU-10. It owns a PostgreSQL read model
-for administrative sales and refunds. Event consumers and report queries follow
-in separate increments; this version exposes health and OpenAPI only.
+for administrative sales and refunds. Consumes confirmed payment/refund events; administrative queries follow in the next increment.
 
 ## Run locally
 
@@ -30,7 +29,7 @@ order/payment IDs, source message IDs and confirmation/processing timestamps.
 `confirmed_at` will use the success event's `occurredAt`; it is not an independent
 Stripe timestamp. Refunds can arrive before payments, so the two local fact
 tables have no foreign key between them. `reports_inbox` provides a transactional
-deduplication key for the forthcoming consumer. No other service database is read.
+deduplication key for the consumer. No other service database is read.
 Orders states, order lines and cancelled-order filtering await its event contract.
 
 ## Pipeline
@@ -41,5 +40,20 @@ database/broker containers. PRs build the image; pushes to `main` also publish
 `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets. Staging/production require
 verified PostgreSQL TLS and the three gateway mTLS files from `.env.example`.
 
-The pipeline dispatches published image digests to cluster-jam-deploy. Enable
-SONAR_REPORTS_ENABLED after provisioning its Sonar project; CI does not run tests.
+## Financial events
+
+Provision the broker using the existing local Python or VM shell initializer,
+including a private RABBITMQ_REPORTS_PASSWORD. Enable RABBITMQ_ENABLED and set
+RABBITMQ_URI in the private service environment. The read-only consumer uses
+reports.payments.v1, bound only to payment/refund success on payments.events.
+ACK follows the SQL commit; invalid/conflicting or technically exhausted events
+go to reports.payments.v1.dlq. Three brief technical attempts precede rejection.
+The consumer reconnects every five seconds. Duplicate messages and business
+duplicates preserve the first confirmation date and amount.
+
+Optional local regression checks: initialize a disposable loopback reports_test_*
+database, supply APP_ENV=test and its DB variables, set REPORTS_TEST_POSTGRES=true,
+then run npm test. CI does not run these checks.
+
+CI publishes image digests and dispatches deployment. Sonar analysis is opt-in
+with SONAR_REPORTS_ENABLED after provisioning; no tests run in CI.

@@ -6,6 +6,9 @@ on:
         paths:
             - "services/reportsService/**"
             - "infra/reports/**"
+            - "infra/local/init-broker.py"
+            - "infra/rabbitmq/init-broker.sh"
+            - "contracts/events/payments.v1.md"
             - "infra/postgres/001-bootstrap-reports.sql"
             - "infra/local/init-broker.py"
             - "infra/rabbitmq/init-broker.sh"
@@ -16,6 +19,9 @@ on:
         paths:
             - "services/reportsService/**"
             - "infra/reports/**"
+            - "infra/local/init-broker.py"
+            - "infra/rabbitmq/init-broker.sh"
+            - "contracts/events/payments.v1.md"
             - "infra/postgres/001-bootstrap-reports.sql"
             - "infra/local/init-broker.py"
             - "infra/rabbitmq/init-broker.sh"
